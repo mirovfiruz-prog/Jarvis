@@ -7,8 +7,9 @@ class FakeJarvis:
     def __init__(self):
         self.questions = []
 
-    def ask(self, question):
+    def ask(self, question, spoken=False):
         self.questions.append(question)
+        self.spoken = spoken
         if question == "сломайся":
             raise tb.JarvisError("Claude вернул ошибку 401")
         return f"Ответ на: {question}", ["Gemini"]
@@ -247,3 +248,106 @@ def test_poll_once_moves_offset_and_survives_errors(monkeypatch):
     monkeypatch.setattr(bot, "call", lambda method, **p: updates if method == "getUpdates" else [])
     bot.poll_once()
     assert bot.offset == 13
+
+
+def voice_msg(duration=3):
+    return {"chat": {"id": 7, "type": "private"}, "from": {"id": 42},
+            "voice": {"file_id": "F1", "duration": duration, "mime_type": "audio/ogg"}}
+
+
+def make_voice_bot(monkeypatch, upload=None):
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk_test")
+    bot = make_bot(monkeypatch)
+    bot.uploads = []
+    monkeypatch.setattr(bot, "download", lambda file_id: b"OggS-question")
+    monkeypatch.setattr(tb.voice, "transcribe", lambda audio, **k: "Что у меня на завтра?")
+    monkeypatch.setattr(tb.voice, "synthesize",
+                        lambda text, output_format=None: f"AUDIO[{output_format or 'opus'}]:{text}".encode())
+
+    def fake_upload(method, files, **params):
+        bot.uploads.append((method, files, params))
+        if upload:
+            upload(files)
+        return {}
+
+    monkeypatch.setattr(bot, "upload", fake_upload)
+    return bot
+
+
+def test_voice_without_key_explains(monkeypatch):
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    bot = make_bot(monkeypatch)
+    bot.handle(voice_msg())
+    assert "ELEVENLABS_API_KEY" in sent_texts(bot)[0]
+    assert bot.sessions == {}
+
+
+def test_voice_question_gets_text_and_voice(monkeypatch):
+    bot = make_voice_bot(monkeypatch)
+    bot.handle(voice_msg())
+    assert sent_texts(bot) == [
+        "🎙 «Что у меня на завтра?»\n\nОтвет на: Что у меня на завтра?\n\n— советовался с: Gemini"
+    ]
+    assert bot.sessions[7].spoken is True
+    method, files, params = bot.uploads[0]
+    assert method == "sendVoice" and params == {"chat_id": 7}
+    name, audio, mime = files["voice"]
+    assert name.endswith(".ogg") and mime == "audio/ogg"
+    assert audio == "AUDIO[opus]:Ответ на: Что у меня на завтра?".encode()  # без «советовался с»
+
+
+def test_voice_falls_back_to_mp3(monkeypatch):
+    def reject_ogg(files):
+        if files["voice"][0].endswith(".ogg"):
+            raise tb.TelegramError("sendVoice: wrong file")
+
+    bot = make_voice_bot(monkeypatch, upload=reject_ogg)
+    bot.handle(voice_msg())
+    assert [f["voice"][0] for _, f, _ in bot.uploads] == ["jarvis.ogg", "jarvis.mp3"]
+    assert bot.uploads[1][1]["voice"][1].startswith(b"AUDIO[mp3_44100_128]")
+
+
+def test_voice_tts_error_reported_but_text_delivered(monkeypatch):
+    bot = make_voice_bot(monkeypatch)
+
+    def broken(text, output_format=None):
+        raise tb.voice.VoiceError("ElevenLabs (Text to Speech) вернул ошибку 401")
+
+    monkeypatch.setattr(tb.voice, "synthesize", broken)
+    bot.handle(voice_msg())
+    texts = sent_texts(bot)
+    assert texts[0].startswith("🎙 «Что у меня на завтра?»") and "401" in texts[1]
+
+
+def test_text_question_has_no_voice(monkeypatch):
+    bot = make_voice_bot(monkeypatch)
+    bot.handle(msg("Сколько планет?"))
+    assert bot.uploads == [] and bot.sessions[7].spoken is False
+
+
+def test_long_or_silent_voice(monkeypatch):
+    bot = make_voice_bot(monkeypatch)
+    bot.handle(voice_msg(duration=tb.MAX_VOICE_SECONDS + 1))
+    assert "длиннее" in sent_texts(bot)[0] and bot.sessions == {}
+    monkeypatch.setattr(tb.voice, "transcribe", lambda audio, **k: "")
+    bot.handle(voice_msg())
+    assert "Не расслышал" in sent_texts(bot)[1] and bot.sessions == {}
+
+
+def test_voice_download_error_hides_token(monkeypatch):
+    bot = make_voice_bot(monkeypatch)
+    bot.token = "123:SECRET"
+
+    def broken(file_id):
+        raise tb.requests.ConnectionError("https://api.telegram.org/file/bot123:SECRET/voice.oga")
+
+    monkeypatch.setattr(bot, "download", broken)
+    bot.handle(voice_msg())
+    assert "SECRET" not in sent_texts(bot)[0] and "Не смог распознать" in sent_texts(bot)[0]
+
+
+def test_team_shows_voice_and_calendar(monkeypatch):
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk")
+    monkeypatch.delenv("CALENDAR_ICS_URL", raising=False)
+    text = tb.team_text()
+    assert "Голос: включён" in text and "Календарь: не подключён" in text

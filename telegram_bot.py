@@ -16,17 +16,22 @@ import time
 import requests
 from dotenv import load_dotenv
 
-from jarvis import CLAUDE_MODEL, HELPERS, Jarvis, JarvisError, _norm, available_helpers, env
+import voice
+from jarvis import (CLAUDE_MODEL, HELPERS, Jarvis, JarvisError, _norm, available_helpers,
+                    calendar_enabled, env)
 
 load_dotenv()
 
 API_URL = "https://api.telegram.org/bot{token}/{method}"
+FILE_URL = "https://api.telegram.org/file/bot{token}/{path}"
 MAX_LEN = 4000          # лимит Telegram — 4096 символов, оставляем запас
 POLL_TIMEOUT = 50       # секунд ждём новых сообщений за один запрос
+MAX_VOICE_SECONDS = 300  # голосовые длиннее 5 минут не распознаём, чтобы беречь кредиты
 
 WELCOME = (
     "Привет! Я Джарвис 🤖\n\n"
-    "Пишите любой вопрос. Claude руководит командой и, если нужно, "
+    "Пишите любой вопрос или отправьте голосовое 🎙 — на голосовое отвечу голосом. "
+    "Claude руководит командой и, если нужно, "
     "советуется с ChatGPT, Grok, Gemini и DeepSeek.\n\n"
     "Команды:\n"
     "/new — начать разговор заново\n"
@@ -71,7 +76,11 @@ def split_message(text, limit=MAX_LEN):
 def team_text():
     team = [HELPERS[h]["name"] for h in available_helpers()]
     helpers = ", ".join(team) if team else "пока никого (добавьте ключи в .env)"
-    return f"Руководитель: Claude ({CLAUDE_MODEL})\nПомощники: {helpers}"
+    extras = [
+        "Голос: " + ("включён 🎙" if voice.enabled() else "выключен (нет ELEVENLABS_API_KEY)"),
+        "Календарь: " + ("только чтение 📅" if calendar_enabled() else "не подключён (нет CALENDAR_ICS_URL)"),
+    ]
+    return f"Руководитель: Claude ({CLAUDE_MODEL})\nПомощники: {helpers}\n" + "\n".join(extras)
 
 
 class JarvisBot:
@@ -104,15 +113,79 @@ class JarvisBot:
         for part in split_message(text):
             self.call("sendMessage", chat_id=chat_id, text=part)
 
-    def _keep_typing(self, chat_id, stop):
+    def upload(self, method, files, **params):
+        """Отправка файла (голосового) — multipart, а не JSON."""
+        r = requests.post(
+            API_URL.format(token=self.token, method=method),
+            data=params, files=files, timeout=POLL_TIMEOUT + 10,
+        )
+        try:
+            data = r.json()
+        except ValueError:
+            raise TelegramError(f"{method}: непонятный ответ ({r.status_code})")
+        if not data.get("ok"):
+            raise TelegramError(f"{method}: {data.get('description', r.status_code)}")
+        return data["result"]
+
+    def download(self, file_id):
+        info = self.call("getFile", file_id=file_id)
+        r = requests.get(FILE_URL.format(token=self.token, path=info["file_path"]), timeout=60)
+        if r.status_code != 200:
+            raise TelegramError(f"не удалось скачать файл ({r.status_code})")
+        return r.content
+
+    def send_voice(self, chat_id, answer):
+        """Озвучивает ответ и отправляет голосовым. Сначала OGG/Opus
+        (как обычные голосовые Telegram), если не вышло — MP3."""
+        text = voice.speech_text(answer)
+        if not text:
+            return
+        try:
+            audio = voice.synthesize(text)
+            self.upload("sendVoice", {"voice": ("jarvis.ogg", audio, "audio/ogg")}, chat_id=chat_id)
+        except TelegramError:
+            audio = voice.synthesize(text, output_format=voice.FALLBACK_FORMAT)
+            self.upload("sendVoice", {"voice": ("jarvis.mp3", audio, "audio/mpeg")}, chat_id=chat_id)
+
+    def _keep_typing(self, chat_id, stop, action="typing"):
         """Статус «печатает…» живёт 5 секунд, поэтому обновляем его,
         пока Джарвис думает."""
         while not stop.is_set():
             try:
-                self.call("sendChatAction", chat_id=chat_id, action="typing")
+                self.call("sendChatAction", chat_id=chat_id, action=action)
             except Exception:
                 pass
             stop.wait(4)
+
+    def _busy(self, chat_id, action="typing"):
+        stop = threading.Event()
+        threading.Thread(target=self._keep_typing, args=(chat_id, stop, action), daemon=True).start()
+        return stop
+
+    def hear(self, chat_id, media):
+        """Голосовое -> текст. При проблеме сам пишет пользователю и возвращает ''."""
+        if not voice.enabled():
+            self.send(chat_id, (
+                "🎙 Чтобы я понимал голосовые, добавьте ключ ElevenLabs: переменная "
+                "ELEVENLABS_API_KEY в Variables на Railway. Пока пишите текстом ✍️"
+            ))
+            return ""
+        if (media.get("duration") or 0) > MAX_VOICE_SECONDS:
+            self.send(chat_id, f"🎙 Голосовое длиннее {MAX_VOICE_SECONDS // 60} минут — "
+                               "разбейте, пожалуйста, на части.")
+            return ""
+        stop = self._busy(chat_id)
+        try:
+            audio = self.download(media["file_id"])
+            text = voice.transcribe(audio, mime=media.get("mime_type") or "audio/ogg")
+        except (voice.VoiceError, TelegramError, requests.RequestException, KeyError) as e:
+            self.send(chat_id, f"⚠️ Не смог распознать голосовое: {self.safe(e)}")
+            return ""
+        finally:
+            stop.set()
+        if not text:
+            self.send(chat_id, "🎙 Не расслышал. Повторите, пожалуйста, или напишите текстом.")
+        return text
 
     def handle(self, message):
         chat = message.get("chat", {})
@@ -131,8 +204,15 @@ class JarvisBot:
             ))
             return
 
+        media = message.get("voice") or message.get("audio")
+        if not text and media:
+            text = self.hear(chat_id, media)
+            if text:
+                self.answer(chat_id, text, spoken=True)
+            return
+
         if not text:
-            self.send(chat_id, "Пока я понимаю только текст ✍️")
+            self.send(chat_id, "Пока я понимаю только текст и голосовые 🎙")
             return
         command = text.split()[0].split("@")[0].lower()
         if command == "/start":
@@ -146,19 +226,32 @@ class JarvisBot:
             self.send(chat_id, team_text())
             return
 
+        self.answer(chat_id, text)
+
+    def answer(self, chat_id, text, spoken=False):
+        """Спрашивает Джарвиса и отправляет ответ. На голосовой вопрос —
+        ещё и голосом."""
         jarvis = self.sessions.setdefault(chat_id, Jarvis())
-        stop = threading.Event()
-        typing = threading.Thread(target=self._keep_typing, args=(chat_id, stop), daemon=True)
-        typing.start()
+        stop = self._busy(chat_id)
+        failed = False
         try:
-            answer, used = jarvis.ask(text)
+            answer, used = jarvis.ask(text, spoken=spoken)
         except JarvisError as e:
-            answer, used = f"⚠️ {e}", []
+            answer, used, failed = f"⚠️ {e}", [], True
         finally:
             stop.set()
+        shown = f"🎙 «{text}»\n\n{answer}" if spoken else answer
         if used:
-            answer += f"\n\n— советовался с: {', '.join(used)}"
-        self.send(chat_id, answer)
+            shown += f"\n\n— советовался с: {', '.join(used)}"
+        self.send(chat_id, shown)
+        if spoken and not failed:
+            stop = self._busy(chat_id, "record_voice")
+            try:
+                self.send_voice(chat_id, answer)
+            except (voice.VoiceError, TelegramError, requests.RequestException) as e:
+                self.send(chat_id, f"🔇 Не получилось озвучить ответ: {self.safe(e)}")
+            finally:
+                stop.set()
 
     def poll_once(self):
         updates = self.call(
