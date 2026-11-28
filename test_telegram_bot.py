@@ -187,6 +187,19 @@ def test_token_with_spaces_inside_is_repaired(monkeypatch):
     assert tb.find_token()[0] == FAKE_TOKEN
 
 
+def test_whole_botfather_message_pasted(monkeypatch):
+    clear_bot_env(monkeypatch)
+    message = (
+        "You can use this token to access HTTP API:\n"
+        f"{FAKE_TOKEN}\n\n"
+        "For a description of the Bot API, see this page: https://core.telegram.org/bots/api"
+    )
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", message)
+    assert tb.find_token() == (FAKE_TOKEN, "TELEGRAM_BOT_TOKEN")
+    # то же самое, но всё склеено в одну строку без пробелов
+    assert tb.extract_token(message.replace(" ", "").replace("\n", "")) == FAKE_TOKEN
+
+
 def test_describe_value_explains_without_revealing():
     assert tb.describe_value("  ") == "значение пустое"
     d = tb.describe_value("тут мой токен")

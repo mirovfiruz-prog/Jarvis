@@ -193,20 +193,31 @@ class JarvisBot:
 
 
 TOKEN_PATTERN = re.compile(r"\d{6,}:[A-Za-z0-9_-]{30,}")
+TOKEN_EXACT = re.compile(r"\d{6,}:[A-Za-z0-9_-]{35}")  # секретная часть токена — 35 символов
+
+
+def extract_token(raw):
+    """Достаёт токен из текста: хоть из всего сообщения BotFather,
+    хоть из токена, разорванного пробелом или переносом строки."""
+    raw = raw or ""
+    m = TOKEN_PATTERN.search(raw)
+    if m:
+        return m.group(0)
+    m = TOKEN_EXACT.search(re.sub(r"\s+", "", raw))
+    return m.group(0) if m else ""
 
 
 def find_token():
     """Ищет токен бота. Возвращает (токен, имя переменной).
     Сначала по правильному имени (с прощением опечаток), затем — любую
     переменную, значение которой похоже на токен Telegram."""
-    m = TOKEN_PATTERN.search(re.sub(r"\s+", "", env("TELEGRAM_BOT_TOKEN")))
-    if m:
-        return m.group(0), "TELEGRAM_BOT_TOKEN"
+    token = extract_token(env("TELEGRAM_BOT_TOKEN"))
+    if token:
+        return token, "TELEGRAM_BOT_TOKEN"
     for name, raw in sorted(os.environ.items()):
-        # пробелы и переносы строк внутри токена — частый след копирования
-        m = TOKEN_PATTERN.search(re.sub(r"\s+", "", raw or ""))
-        if m:
-            return m.group(0), name
+        token = extract_token(raw)
+        if token:
+            return token, name
     return "", ""
 
 
