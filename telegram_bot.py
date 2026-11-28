@@ -199,14 +199,32 @@ def find_token():
     """Ищет токен бота. Возвращает (токен, имя переменной).
     Сначала по правильному имени (с прощением опечаток), затем — любую
     переменную, значение которой похоже на токен Telegram."""
-    value = env("TELEGRAM_BOT_TOKEN")
-    if value:
-        return value, "TELEGRAM_BOT_TOKEN"
+    m = TOKEN_PATTERN.search(re.sub(r"\s+", "", env("TELEGRAM_BOT_TOKEN")))
+    if m:
+        return m.group(0), "TELEGRAM_BOT_TOKEN"
     for name, raw in sorted(os.environ.items()):
-        m = TOKEN_PATTERN.search(raw or "")
+        # пробелы и переносы строк внутри токена — частый след копирования
+        m = TOKEN_PATTERN.search(re.sub(r"\s+", "", raw or ""))
         if m:
             return m.group(0), name
     return "", ""
+
+
+def describe_value(raw):
+    """Описывает, что не так со значением, НЕ раскрывая его."""
+    text = (raw or "").strip()
+    if not text:
+        return "значение пустое"
+    notes = [f"длина {len(text)} символов (у токена обычно около 46)"]
+    if ":" not in text:
+        notes.append("нет двоеточия (в токене оно есть после цифр)")
+    if re.search(r"[^\x00-\x7f]", text):
+        notes.append("есть русские или другие нелатинские символы — токен нужно вставлять копированием")
+    if re.search(r"\s", text):
+        notes.append("внутри есть пробелы или переносы строк")
+    if text.startswith("${{"):
+        notes.append("это ссылка ${{…}}, а нужен сам токен")
+    return "; ".join(notes)
 
 
 def similar_env_names():
@@ -223,6 +241,9 @@ def main():
         print("Нет TELEGRAM_BOT_TOKEN. Создайте бота у @BotFather и впишите токен в .env "
               "(или в Variables на сервере).")
         names = similar_env_names()
+        exact = next((k for k in os.environ if _norm(k) == "TELEGRAMBOTTOKEN"), None)
+        if exact is not None:
+            print(f"Переменная {exact} есть, но токена в ней нет: {describe_value(os.environ[exact])}.")
         if names:
             print(f"Вижу похожие переменные: {', '.join(names)}. "
                   "Проверьте имя и что в значении есть сам токен.")

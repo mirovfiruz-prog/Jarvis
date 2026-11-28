@@ -99,7 +99,7 @@ def test_startup_without_network_exits_cleanly(monkeypatch, capsys):
     def no_network(*a, **k):
         raise tb.requests.ConnectionError("нет сети")
 
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setattr(tb.requests, "post", no_network)
     try:
@@ -112,7 +112,7 @@ def test_startup_without_network_exits_cleanly(monkeypatch, capsys):
 def test_starts_without_claude_key(monkeypatch, capsys):
     """Без ключа Claude бот всё равно стартует, чтобы можно было узнать свой ID."""
     started = []
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(tb.JarvisBot, "run", lambda self: started.append(True))
     tb.main()
@@ -179,6 +179,30 @@ def test_missing_token_lists_names_not_values(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "TELEGRAM_TOKN" in out and "TELEGRAM_BOT_TOKEN" in out
     assert "not-a-token-value" not in out
+
+
+def test_token_with_spaces_inside_is_repaired(monkeypatch):
+    clear_bot_env(monkeypatch)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", FAKE_TOKEN[:20] + " \n" + FAKE_TOKEN[20:])
+    assert tb.find_token()[0] == FAKE_TOKEN
+
+
+def test_describe_value_explains_without_revealing():
+    assert tb.describe_value("  ") == "значение пустое"
+    d = tb.describe_value("тут мой токен")
+    assert "нелатинские" in d and "нет двоеточия" in d and "тут мой токен" not in d
+    assert "ссылка" in tb.describe_value("${{shared.TOKEN}}")
+
+
+def test_bad_value_reported_in_log(monkeypatch, capsys):
+    clear_bot_env(monkeypatch)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "секретик")
+    try:
+        tb.main()
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    assert "токена в ней нет" in out and "нелатинские" in out and "секретик" not in out
 
 
 def test_token_never_printed(monkeypatch, capsys):
