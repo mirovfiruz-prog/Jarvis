@@ -80,6 +80,11 @@ class JarvisBot:
         self.sessions = {}  # chat_id -> Jarvis (у каждого чата своя история)
         self.offset = 0
 
+    def safe(self, text):
+        """Убирает токен из текста ошибки, чтобы он не попал в логи."""
+        text = str(text)
+        return text.replace(self.token, "***") if self.token else text
+
     def call(self, method, **params):
         r = requests.post(
             API_URL.format(token=self.token, method=method),
@@ -165,7 +170,7 @@ class JarvisBot:
                 try:
                     self.handle(update["message"])
                 except Exception as e:  # одно сообщение не должно ронять бота
-                    print(f"Ошибка при обработке сообщения: {e.__class__.__name__}: {e}")
+                    print(f"Ошибка при обработке сообщения: {e.__class__.__name__}: {self.safe(e)}")
 
     def run(self):
         me = self.call("getMe")

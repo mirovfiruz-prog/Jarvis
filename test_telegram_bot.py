@@ -147,6 +147,22 @@ def test_bad_token_reported(monkeypatch):
         raise AssertionError("ожидалась TelegramError")
 
 
+def test_token_never_printed(monkeypatch, capsys):
+    bot = tb.JarvisBot("123:SECRET", {42})
+    updates = [{"update_id": 1, "message": msg("привет")}]
+
+    def fake_call(method, **p):
+        if method == "getUpdates":
+            return updates
+        raise tb.requests.ConnectionError(f"https://api.telegram.org/bot123:SECRET/{method} failed")
+
+    monkeypatch.setattr(bot, "call", fake_call)
+    monkeypatch.setattr(tb, "Jarvis", FakeJarvis)
+    bot.poll_once()
+    out = capsys.readouterr().out
+    assert "SECRET" not in out and "***" in out
+
+
 def test_poll_once_moves_offset_and_survives_errors(monkeypatch):
     bot = make_bot(monkeypatch)
     updates = [
