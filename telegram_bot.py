@@ -8,6 +8,7 @@ Telegram-бот для Джарвиса: пишите ему с телефона
 """
 
 import os
+import re
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ import time
 import requests
 from dotenv import load_dotenv
 
-from jarvis import CLAUDE_MODEL, HELPERS, Jarvis, JarvisError, available_helpers
+from jarvis import CLAUDE_MODEL, HELPERS, Jarvis, JarvisError, _norm, available_helpers, env
 
 load_dotenv()
 
@@ -191,21 +192,52 @@ class JarvisBot:
                 delay = min(delay * 2, 60)
 
 
+TOKEN_PATTERN = re.compile(r"\d{6,}:[A-Za-z0-9_-]{30,}")
+
+
+def find_token():
+    """Ищет токен бота. Возвращает (токен, имя переменной).
+    Сначала по правильному имени (с прощением опечаток), затем — любую
+    переменную, значение которой похоже на токен Telegram."""
+    value = env("TELEGRAM_BOT_TOKEN")
+    if value:
+        return value, "TELEGRAM_BOT_TOKEN"
+    for name, raw in sorted(os.environ.items()):
+        m = TOKEN_PATTERN.search(raw or "")
+        if m:
+            return m.group(0), name
+    return "", ""
+
+
+def similar_env_names():
+    """Имена (без значений!) переменных, похожих на настройки бота."""
+    return sorted(k for k in os.environ if any(w in _norm(k) for w in ("TELEGRAM", "TOKEN", "BOT")))
+
+
 def main():
     # Сразу выводить строки в лог (важно на сервере, например в Railway)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    token, source = find_token()
     if not token:
         print("Нет TELEGRAM_BOT_TOKEN. Создайте бота у @BotFather и впишите токен в .env "
               "(или в Variables на сервере).")
+        names = similar_env_names()
+        if names:
+            print(f"Вижу похожие переменные: {', '.join(names)}. "
+                  "Проверьте имя и что в значении есть сам токен.")
+        else:
+            print("Похожих переменных не вижу совсем: возможно, изменения в Variables "
+                  "ещё не применены (кнопка Deploy).")
         sys.exit(1)
-    if not os.getenv("ANTHROPIC_API_KEY"):
+    if source != "TELEGRAM_BOT_TOKEN":
+        print(f"Токен найден в переменной «{source}». Работаю, но лучше назвать её TELEGRAM_BOT_TOKEN.")
+    if not env("ANTHROPIC_API_KEY"):
         # Бот всё равно запустится: можно узнать свой ID и проверить связь.
         # На вопросы он ответит, что ключа Claude пока нет.
         print("Внимание: нет ANTHROPIC_API_KEY — Джарвис не сможет отвечать. "
               "Ключ: https://console.anthropic.com")
-    bot = JarvisBot(token, parse_allowed(os.getenv("TELEGRAM_ALLOWED_IDS")))
+    bot = JarvisBot(token, parse_allowed(env("TELEGRAM_ALLOWED_IDS")))
     try:
         bot.run()
     except KeyboardInterrupt:

@@ -147,6 +147,40 @@ def test_bad_token_reported(monkeypatch):
         raise AssertionError("ожидалась TelegramError")
 
 
+FAKE_TOKEN = "8800000000:AAH" + "x" * 32
+
+
+def clear_bot_env(monkeypatch):
+    for k, v in list(tb.os.environ.items()):
+        if any(w in tb._norm(k) for w in ("TELEGRAM", "TOKEN", "BOT")) or tb.TOKEN_PATTERN.search(v):
+            monkeypatch.delenv(k)
+
+
+def test_find_token_forgives_name_typos(monkeypatch):
+    clear_bot_env(monkeypatch)
+    monkeypatch.setenv("telegram_bot_token ", f" '{FAKE_TOKEN}' ")
+    assert tb.find_token() == (FAKE_TOKEN, "TELEGRAM_BOT_TOKEN")
+
+
+def test_find_token_under_any_name(monkeypatch):
+    clear_bot_env(monkeypatch)
+    monkeypatch.setenv("MY_SECRET", f"токен: {FAKE_TOKEN}")
+    assert tb.find_token() == (FAKE_TOKEN, "MY_SECRET")
+
+
+def test_missing_token_lists_names_not_values(monkeypatch, capsys):
+    clear_bot_env(monkeypatch)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setenv("TELEGRAM_TOKN", "not-a-token-value")
+    try:
+        tb.main()
+    except SystemExit as e:
+        assert e.code == 1
+    out = capsys.readouterr().out
+    assert "TELEGRAM_TOKN" in out and "TELEGRAM_BOT_TOKEN" in out
+    assert "not-a-token-value" not in out
+
+
 def test_token_never_printed(monkeypatch, capsys):
     bot = tb.JarvisBot("123:SECRET", {42})
     updates = [{"update_id": 1, "message": msg("привет")}]

@@ -19,10 +19,33 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
+def _norm(name):
+    """'telegram bot-token ' -> 'TELEGRAMBOTTOKEN' (для сравнения имён)."""
+    return re.sub(r"[^A-Z0-9]", "", name.upper())
+
+
+def env(name, default=""):
+    """Читает настройку из окружения и прощает частые ошибки ввода:
+    пробелы и другой регистр в имени, кавычки и пробелы вокруг значения,
+    «ИМЯ=значение», вставленное целиком в поле значения."""
+    value = os.environ.get(name)
+    if value is None:
+        want = _norm(name)
+        value = next((v for k, v in os.environ.items() if _norm(k) == want), None)
+    if value is None:
+        return default
+    value = value.strip().strip("\"'").strip()
+    m = re.match(r"^([A-Za-z0-9_ -]+?)\s*=\s*(.+)$", value)
+    if m and _norm(m.group(1)) == _norm(name):
+        value = m.group(2).strip().strip("\"'").strip()
+    return value or default
+
+
 TIMEOUT = 120  # секунд на один запрос к модели
 
 CLAUDE_URL = "https://api.anthropic.com/v1/messages"
-CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")
+CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-sonnet-5-5")
 
 # Все четыре помощника понимают формат OpenAI Chat Completions,
 # поэтому для них хватает одной функции ask_helper().
@@ -80,7 +103,7 @@ class JarvisError(Exception):
 
 
 def ask_claude(system, messages, max_tokens=2000):
-    key = os.getenv("ANTHROPIC_API_KEY")
+    key = env("ANTHROPIC_API_KEY")
     if not key:
         raise JarvisError("Не задан ANTHROPIC_API_KEY в файле .env")
     try:
@@ -111,11 +134,11 @@ def ask_helper(helper_id, task):
     """Спрашивает одного помощника. Ошибку возвращает текстом, а не падает:
     сбой одного помощника не должен ломать весь ответ."""
     h = HELPERS[helper_id]
-    model = os.getenv(h["model_env"], h["default_model"])
+    model = env(h["model_env"], h["default_model"])
     try:
         r = requests.post(
             h["url"],
-            headers={"Authorization": f"Bearer {os.getenv(h['key_env'])}"},
+            headers={"Authorization": f"Bearer {env(h['key_env'])}"},
             json={"model": model, "messages": [{"role": "user", "content": task}]},
             timeout=TIMEOUT,
         )
@@ -128,7 +151,7 @@ def ask_helper(helper_id, task):
 
 def available_helpers():
     """Помощники, для которых в .env есть API-ключ."""
-    return [hid for hid, h in HELPERS.items() if os.getenv(h["key_env"])]
+    return [hid for hid, h in HELPERS.items() if env(h["key_env"])]
 
 
 def parse_plan(text, allowed):
@@ -198,7 +221,7 @@ class Jarvis:
 
 
 def main():
-    if not os.getenv("ANTHROPIC_API_KEY"):
+    if not env("ANTHROPIC_API_KEY"):
         print("Нет ключа Claude. Скопируйте .env.example в .env и впишите ANTHROPIC_API_KEY.")
         print("Ключ можно получить на https://console.anthropic.com")
         sys.exit(1)

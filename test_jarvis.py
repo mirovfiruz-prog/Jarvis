@@ -12,6 +12,19 @@ def set_keys(monkeypatch, *helper_ids):
             monkeypatch.delenv(h["key_env"], raising=False)
 
 
+def test_env_forgives_typos(monkeypatch):
+    for k in list(jarvis.os.environ):
+        if "ANTHROPIC" in k.upper():
+            monkeypatch.delenv(k)
+    monkeypatch.setenv("anthropic_api_key ", '  "sk-123"  ')
+    assert jarvis.env("ANTHROPIC_API_KEY") == "sk-123"
+    monkeypatch.delenv("anthropic_api_key ")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY=sk-456")
+    assert jarvis.env("ANTHROPIC_API_KEY") == "sk-456"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "   ")
+    assert jarvis.env("ANTHROPIC_API_KEY", "нет") == "нет"
+
+
 def test_available_helpers_depends_on_keys(monkeypatch):
     set_keys(monkeypatch, "gemini", "deepseek")
     assert jarvis.available_helpers() == ["gemini", "deepseek"]
