@@ -187,13 +187,19 @@ class JarvisBot:
 
 
 def main():
+    # Сразу выводить строки в лог (важно на сервере, например в Railway)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     if not token:
-        print("Нет TELEGRAM_BOT_TOKEN в .env. Создайте бота у @BotFather и впишите токен.")
+        print("Нет TELEGRAM_BOT_TOKEN. Создайте бота у @BotFather и впишите токен в .env "
+              "(или в Variables на сервере).")
         sys.exit(1)
     if not os.getenv("ANTHROPIC_API_KEY"):
-        print("Нет ANTHROPIC_API_KEY в .env. Ключ: https://console.anthropic.com")
-        sys.exit(1)
+        # Бот всё равно запустится: можно узнать свой ID и проверить связь.
+        # На вопросы он ответит, что ключа Claude пока нет.
+        print("Внимание: нет ANTHROPIC_API_KEY — Джарвис не сможет отвечать. "
+              "Ключ: https://console.anthropic.com")
     bot = JarvisBot(token, parse_allowed(os.getenv("TELEGRAM_ALLOWED_IDS")))
     try:
         bot.run()

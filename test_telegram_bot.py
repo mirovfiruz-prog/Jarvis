@@ -109,6 +109,28 @@ def test_startup_without_network_exits_cleanly(monkeypatch, capsys):
     assert "Нет связи с Telegram" in capsys.readouterr().out
 
 
+def test_starts_without_claude_key(monkeypatch, capsys):
+    """Без ключа Claude бот всё равно стартует, чтобы можно было узнать свой ID."""
+    started = []
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(tb.JarvisBot, "run", lambda self: started.append(True))
+    tb.main()
+    assert started == [True]
+    assert "нет ANTHROPIC_API_KEY" in capsys.readouterr().out
+
+
+def test_no_claude_key_answer_explains(monkeypatch):
+    bot = tb.JarvisBot("TOKEN", {42})
+    bot.calls = []
+    monkeypatch.setattr(bot, "call", lambda method, **p: bot.calls.append((method, p)) or [])
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for h in tb.HELPERS.values():
+        monkeypatch.delenv(h["key_env"], raising=False)
+    bot.handle(msg("привет"))
+    assert "ANTHROPIC_API_KEY" in sent_texts(bot)[0]
+
+
 def test_bad_token_reported(monkeypatch):
     class Resp:
         status_code = 401
