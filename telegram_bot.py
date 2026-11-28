@@ -1,0 +1,211 @@
+"""
+Telegram-бот для Джарвиса: пишите ему с телефона.
+
+Бот отвечает только тем, чей Telegram ID указан в TELEGRAM_ALLOWED_IDS,
+чтобы чужие люди не тратили ваши деньги на API.
+
+Запуск:  python telegram_bot.py
+"""
+
+import os
+import sys
+import threading
+import time
+
+import requests
+from dotenv import load_dotenv
+
+from jarvis import CLAUDE_MODEL, HELPERS, Jarvis, JarvisError, available_helpers
+
+load_dotenv()
+
+API_URL = "https://api.telegram.org/bot{token}/{method}"
+MAX_LEN = 4000          # лимит Telegram — 4096 символов, оставляем запас
+POLL_TIMEOUT = 50       # секунд ждём новых сообщений за один запрос
+
+WELCOME = (
+    "Привет! Я Джарвис 🤖\n\n"
+    "Пишите любой вопрос. Claude руководит командой и, если нужно, "
+    "советуется с ChatGPT, Grok, Gemini и DeepSeek.\n\n"
+    "Команды:\n"
+    "/new — начать разговор заново\n"
+    "/team — кто сейчас в команде\n"
+    "@все вопрос — спросить всех помощников сразу"
+)
+
+
+class TelegramError(Exception):
+    pass
+
+
+def parse_allowed(raw):
+    """'123, 456' -> {123, 456}. Всё, что не число, пропускаем."""
+    ids = set()
+    for part in (raw or "").replace(";", ",").split(","):
+        part = part.strip()
+        if part.lstrip("-").isdigit():
+            ids.add(int(part))
+    return ids
+
+
+def split_message(text, limit=MAX_LEN):
+    """Режет длинный ответ на части не длиннее limit,
+    стараясь резать по абзацам и строкам, а не посреди слова."""
+    parts = []
+    while len(text) > limit:
+        cut = text.rfind("\n\n", 0, limit)
+        if cut <= 0:
+            cut = text.rfind("\n", 0, limit)
+        if cut <= 0:
+            cut = text.rfind(" ", 0, limit)
+        if cut <= 0:
+            cut = limit
+        parts.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    if text:
+        parts.append(text)
+    return parts or [""]
+
+
+def team_text():
+    team = [HELPERS[h]["name"] for h in available_helpers()]
+    helpers = ", ".join(team) if team else "пока никого (добавьте ключи в .env)"
+    return f"Руководитель: Claude ({CLAUDE_MODEL})\nПомощники: {helpers}"
+
+
+class JarvisBot:
+    def __init__(self, token, allowed_ids):
+        self.token = token
+        self.allowed = allowed_ids
+        self.sessions = {}  # chat_id -> Jarvis (у каждого чата своя история)
+        self.offset = 0
+
+    def call(self, method, **params):
+        r = requests.post(
+            API_URL.format(token=self.token, method=method),
+            json=params,
+            timeout=POLL_TIMEOUT + 10,
+        )
+        try:
+            data = r.json()
+        except ValueError:
+            raise TelegramError(f"{method}: непонятный ответ ({r.status_code})")
+        if not data.get("ok"):
+            raise TelegramError(f"{method}: {data.get('description', r.status_code)}")
+        return data["result"]
+
+    def send(self, chat_id, text):
+        for part in split_message(text):
+            self.call("sendMessage", chat_id=chat_id, text=part)
+
+    def _keep_typing(self, chat_id, stop):
+        """Статус «печатает…» живёт 5 секунд, поэтому обновляем его,
+        пока Джарвис думает."""
+        while not stop.is_set():
+            try:
+                self.call("sendChatAction", chat_id=chat_id, action="typing")
+            except Exception:
+                pass
+            stop.wait(4)
+
+    def handle(self, message):
+        chat = message.get("chat", {})
+        if chat.get("type") != "private":
+            return  # в группах не работаем
+        chat_id = chat["id"]
+        user_id = message.get("from", {}).get("id")
+        text = (message.get("text") or "").strip()
+
+        if user_id not in self.allowed:
+            self.send(chat_id, (
+                "⛔ Доступ закрыт.\n"
+                f"Ваш Telegram ID: {user_id}\n"
+                "Если это ваш бот, впишите этот номер в TELEGRAM_ALLOWED_IDS "
+                "в файле .env и перезапустите бота."
+            ))
+            return
+
+        if not text:
+            self.send(chat_id, "Пока я понимаю только текст ✍️")
+            return
+        command = text.split()[0].split("@")[0].lower()
+        if command == "/start":
+            self.send(chat_id, WELCOME)
+            return
+        if command == "/new":
+            self.sessions.pop(chat_id, None)
+            self.send(chat_id, "Начинаем с чистого листа 🧹")
+            return
+        if command == "/team":
+            self.send(chat_id, team_text())
+            return
+
+        jarvis = self.sessions.setdefault(chat_id, Jarvis())
+        stop = threading.Event()
+        typing = threading.Thread(target=self._keep_typing, args=(chat_id, stop), daemon=True)
+        typing.start()
+        try:
+            answer, used = jarvis.ask(text)
+        except JarvisError as e:
+            answer, used = f"⚠️ {e}", []
+        finally:
+            stop.set()
+        if used:
+            answer += f"\n\n— советовался с: {', '.join(used)}"
+        self.send(chat_id, answer)
+
+    def poll_once(self):
+        updates = self.call(
+            "getUpdates", offset=self.offset, timeout=POLL_TIMEOUT,
+            allowed_updates=["message"],
+        )
+        for update in updates:
+            self.offset = update["update_id"] + 1
+            if "message" in update:
+                try:
+                    self.handle(update["message"])
+                except Exception as e:  # одно сообщение не должно ронять бота
+                    print(f"Ошибка при обработке сообщения: {e.__class__.__name__}: {e}")
+
+    def run(self):
+        me = self.call("getMe")
+        print(f"Бот @{me['username']} запущен. {team_text()}")
+        if not self.allowed:
+            print("TELEGRAM_ALLOWED_IDS пуст: напишите боту, он пришлёт ваш ID.")
+        print("Остановить: Ctrl+C")
+        delay = 1
+        while True:
+            try:
+                self.poll_once()
+                delay = 1
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:  # нет интернета, сбой Telegram и т.п.
+                print(f"Связь с Telegram потеряна ({e.__class__.__name__}), повтор через {delay} с")
+                time.sleep(delay)
+                delay = min(delay * 2, 60)
+
+
+def main():
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token:
+        print("Нет TELEGRAM_BOT_TOKEN в .env. Создайте бота у @BotFather и впишите токен.")
+        sys.exit(1)
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        print("Нет ANTHROPIC_API_KEY в .env. Ключ: https://console.anthropic.com")
+        sys.exit(1)
+    bot = JarvisBot(token, parse_allowed(os.getenv("TELEGRAM_ALLOWED_IDS")))
+    try:
+        bot.run()
+    except KeyboardInterrupt:
+        print("\nБот остановлен.")
+    except TelegramError as e:
+        print(f"Telegram отказал: {e}. Проверьте TELEGRAM_BOT_TOKEN.")
+        sys.exit(1)
+    except requests.RequestException as e:
+        print(f"Нет связи с Telegram ({e.__class__.__name__}). Проверьте интернет и запустите снова.")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

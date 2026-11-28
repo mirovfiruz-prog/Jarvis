@@ -1,0 +1,137 @@
+"""Тесты бота без интернета: Telegram API и Джарвис подменяются."""
+
+import telegram_bot as tb
+
+
+class FakeJarvis:
+    def __init__(self):
+        self.questions = []
+
+    def ask(self, question):
+        self.questions.append(question)
+        if question == "сломайся":
+            raise tb.JarvisError("Claude вернул ошибку 401")
+        return f"Ответ на: {question}", ["Gemini"]
+
+
+def make_bot(monkeypatch, allowed=(42,)):
+    bot = tb.JarvisBot("TOKEN", set(allowed))
+    bot.calls = []
+
+    def fake_call(method, **params):
+        bot.calls.append((method, params))
+        return []
+
+    monkeypatch.setattr(bot, "call", fake_call)
+    monkeypatch.setattr(tb, "Jarvis", FakeJarvis)
+    return bot
+
+
+def msg(text, user_id=42, chat_type="private"):
+    return {"chat": {"id": 7, "type": chat_type}, "from": {"id": user_id}, "text": text}
+
+
+def sent_texts(bot):
+    return [p["text"] for m, p in bot.calls if m == "sendMessage"]
+
+
+def test_parse_allowed():
+    assert tb.parse_allowed("123, 456 ; abc,") == {123, 456}
+    assert tb.parse_allowed(None) == set()
+
+
+def test_split_message_respects_limit_and_keeps_text():
+    text = "\n\n".join(["абзац " * 50] * 10)
+    parts = tb.split_message(text, limit=500)
+    assert len(parts) > 1 and all(len(p) <= 500 for p in parts)
+    assert "".join(parts).replace(" ", "").replace("\n", "") == text.replace(" ", "").replace("\n", "")
+    assert tb.split_message("коротко") == ["коротко"]
+    assert all(len(p) <= 100 for p in tb.split_message("x" * 350, limit=100))
+
+
+def test_stranger_gets_id_and_no_jarvis(monkeypatch):
+    bot = make_bot(monkeypatch)
+    bot.handle(msg("привет", user_id=999))
+    assert "999" in sent_texts(bot)[0] and "Доступ закрыт" in sent_texts(bot)[0]
+    assert bot.sessions == {}
+
+
+def test_owner_gets_answer_with_helpers(monkeypatch):
+    bot = make_bot(monkeypatch)
+    bot.handle(msg("Сколько планет?"))
+    assert sent_texts(bot) == ["Ответ на: Сколько планет?\n\n— советовался с: Gemini"]
+    assert bot.sessions[7].questions == ["Сколько планет?"]
+
+
+def test_history_kept_and_reset_by_new(monkeypatch):
+    bot = make_bot(monkeypatch)
+    bot.handle(msg("раз"))
+    bot.handle(msg("два"))
+    assert bot.sessions[7].questions == ["раз", "два"]
+    bot.handle(msg("/new"))
+    assert 7 not in bot.sessions
+
+
+def test_commands(monkeypatch):
+    bot = make_bot(monkeypatch)
+    bot.handle(msg("/start"))
+    bot.handle(msg("/team@my_jarvis_bot"))
+    texts = sent_texts(bot)
+    assert "Джарвис" in texts[0] and "Руководитель: Claude" in texts[1]
+    assert bot.sessions == {}
+
+
+def test_jarvis_error_is_reported(monkeypatch):
+    bot = make_bot(monkeypatch)
+    bot.handle(msg("сломайся"))
+    assert sent_texts(bot) == ["⚠️ Claude вернул ошибку 401"]
+
+
+def test_groups_and_non_text_ignored_or_explained(monkeypatch):
+    bot = make_bot(monkeypatch)
+    bot.handle(msg("привет", chat_type="group"))
+    assert bot.calls == []
+    bot.handle({"chat": {"id": 7, "type": "private"}, "from": {"id": 42}, "photo": []})
+    assert "только текст" in sent_texts(bot)[0]
+
+
+def test_startup_without_network_exits_cleanly(monkeypatch, capsys):
+    def no_network(*a, **k):
+        raise tb.requests.ConnectionError("нет сети")
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(tb.requests, "post", no_network)
+    try:
+        tb.main()
+    except SystemExit as e:
+        assert e.code == 1
+    assert "Нет связи с Telegram" in capsys.readouterr().out
+
+
+def test_bad_token_reported(monkeypatch):
+    class Resp:
+        status_code = 401
+
+        def json(self):
+            return {"ok": False, "description": "Unauthorized"}
+
+    monkeypatch.setattr(tb.requests, "post", lambda *a, **k: Resp())
+    try:
+        tb.JarvisBot("bad", set()).call("getMe")
+    except tb.TelegramError as e:
+        assert "Unauthorized" in str(e)
+    else:
+        raise AssertionError("ожидалась TelegramError")
+
+
+def test_poll_once_moves_offset_and_survives_errors(monkeypatch):
+    bot = make_bot(monkeypatch)
+    updates = [
+        {"update_id": 10, "message": msg("раз")},
+        {"update_id": 11, "message": {"broken": True}},
+        {"update_id": 12, "edited_message": {}},
+    ]
+    monkeypatch.setattr(bot, "call", lambda method, **p: updates if method == "getUpdates" else [])
+    bot.poll_once()
+    assert bot.offset == 13
