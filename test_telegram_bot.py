@@ -196,7 +196,10 @@ def test_whole_botfather_message_pasted(monkeypatch):
     )
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", message)
     assert tb.find_token() == (FAKE_TOKEN, "TELEGRAM_BOT_TOKEN")
-    # то же самое, но всё склеено в одну строку без пробелов
+    # переносы строк пропали при вставке в однострочное поле
+    assert tb.extract_token(message.replace("\n", "")) == FAKE_TOKEN
+    assert tb.extract_token(message.replace("\n", " ")) == FAKE_TOKEN
+    # всё склеено вообще без пробелов
     assert tb.extract_token(message.replace(" ", "").replace("\n", "")) == FAKE_TOKEN
 
 

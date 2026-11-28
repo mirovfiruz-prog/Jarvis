@@ -200,10 +200,13 @@ def extract_token(raw):
     """Достаёт токен из текста: хоть из всего сообщения BotFather,
     хоть из токена, разорванного пробелом или переносом строки."""
     raw = raw or ""
-    m = TOKEN_PATTERN.search(raw)
-    if m:
-        return m.group(0)
-    m = TOKEN_EXACT.search(re.sub(r"\s+", "", raw))
+    # Сначала ровно 35 символов: так к токену не прилипнет следующее слово,
+    # если переносы строк при вставке пропали («...7kFor a description»).
+    for text in (raw, re.sub(r"\s+", "", raw)):
+        m = TOKEN_EXACT.search(text)
+        if m:
+            return m.group(0)
+    m = TOKEN_PATTERN.search(raw)  # на случай, если Telegram изменит длину
     return m.group(0) if m else ""
 
 
