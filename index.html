@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1450d2">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Уравнения">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<title>Тренажёр уравнений</title>
+<meta name="claude:search" content="Интерактивный тренажёр химических уравнений на русском языке. Пользователь расставляет коэффициенты, дописывает вещества после или до знака «=», проверяет баланс атомов по каждому элементу и добавляет свои реакции. Есть химическая клавиатура с элементами, индексами, коэффициентами и скобками. Синяя шапка, крупная доска с уравнением и полосы баланса атомов, похоже на школьный решебник по химии.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--pale:light-dark(#e9f0ff,#080d1b);--card:light-dark(#fff,#0f1629);--band:light-dark(#1450d2,#0e2a6b);--ink:light-dark(#111522,#e8edfb);--mut:light-dark(#525c74,#9ba7c4);--line:light-dark(#cfdaf0,#28355a);--blue:light-dark(#1450d2,#7aa2ff);--acc:light-dark(#cc0f58,#ff5e98);--tint:light-dark(#dce7ff,#18254b);--okbg:light-dark(#1450d2,#2b5ce2);--badbg:light-dark(#cc0f58,#b8124f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--pale);color:var(--ink);font:16px/1.55 Onest,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2{font-family:Unbounded,Onest,system-ui,sans-serif;font-weight:600;line-height:1.05;margin:0}
+.band{padding-block:clamp(22px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border-radius:12px;border:0;padding:0 16px;cursor:pointer;font-weight:600;background:var(--tint);color:var(--ink)}
+input,select{font-size:16px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+sub{font-size:.62em;line-height:0;vertical-align:-.28em}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--band);color:#fff;padding-bottom:0;padding-top:calc(clamp(22px,3.5vw,48px) + env(safe-area-inset-top,0px))}
+.foot{padding-bottom:calc(clamp(22px,3.5vw,48px) + env(safe-area-inset-bottom,0px))}
+.hd{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end;justify-content:space-between}
+.hd h1{font-size:clamp(30px,4.6vw,50px)}
+.hd p{margin:10px 0 0;max-width:60ch;color:#dfe8ff}
+.st{display:flex;gap:10px;flex-wrap:wrap}
+.st span{background:rgba(255,255,255,.13);border-radius:14px;padding:8px 14px;line-height:1.2;font-size:14px;color:#e6eeff}
+.st b{display:block;font:600 26px/1.1 Unbounded,Onest,sans-serif;color:#fff}
+.tabs{display:flex;gap:6px;margin-top:clamp(18px,3vw,30px);overflow-x:auto}
+.tabs button{background:transparent;color:#fff;border-radius:14px 14px 0 0;padding:0 18px;min-height:50px;flex:none}
+.tabs button[aria-selected=true]{background:var(--pale);color:var(--ink)}
+@media(max-width:600px){.tabs button{padding:0 11px;font-size:15px}}
+.tabs span{display:inline-block;min-width:1.6em;margin-left:4px;border-radius:9px;background:var(--acc);color:#fff;font-size:13px;padding:0 6px}
+.tabs span:empty{display:none}
+</style>
+<header class="band top">
+  <div class="wrap">
+    <div class="hd">
+      <div>
+        <h1>Тренажёр уравнений</h1>
+        <p>Расставляйте коэффициенты, дописывайте вещества до и после «=». Приложение пересчитает каждый атом слева и справа.</p>
+      </div>
+      <div class="st" aria-label="Статистика">
+        <span><b id="sOk">0</b>решено</span>
+        <span><b id="sStr">0</b>подряд</span>
+        <span><b id="sBest">0</b>лучшая серия</span>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs" role="tablist">
+      <button type="button" role="tab" data-v="train" aria-selected="true">Тренажёр</button>
+      <button type="button" role="tab" data-v="free" aria-selected="false">Проверить свою</button>
+      <button type="button" role="tab" data-v="mine" aria-selected="false">Мои реакции<span id="mineN"></span></button>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{padding-top:clamp(18px,3vw,36px)}
+.board{background:var(--card);border-radius:22px;padding:clamp(16px,3vw,36px);box-shadow:0 1px 0 var(--line),0 18px 40px -28px rgba(20,60,160,.45)}
+.mods,.chips{display:flex;flex-wrap:wrap;gap:8px}
+.mods{margin-bottom:12px}
+.mods button{background:var(--card);border:2px solid var(--line)}
+.mods button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:var(--card)}
+.flt{display:flex;flex-wrap:wrap;gap:8px 22px;margin-bottom:16px}
+.chips button{min-height:40px;padding:0 13px;font-weight:500;background:transparent;border:1.5px solid var(--line);font-size:15px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.meta{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;color:var(--mut);font-size:14px}
+.tag{background:var(--acc);color:#fff;border-radius:8px;padding:2px 10px;font-weight:600}
+.ask{margin:10px 0 18px;font-size:17px}
+.eq{display:flex;flex-wrap:wrap;align-items:center;gap:12px 10px;font-size:clamp(23px,3.4vw,36px);font-weight:600;line-height:1.2;padding:clamp(14px,2.4vw,26px);border-radius:16px;background:var(--pale)}
+.eq i{font-style:normal;color:var(--mut);font-weight:500}
+.sp{display:inline-flex;align-items:center;gap:6px}
+.kx{width:1.75em;height:1.7em;border:2px solid var(--line);border-radius:12px;background:var(--card);text-align:center;font-weight:700;font-size:inherit;color:var(--blue);padding:0}
+.kx::placeholder{color:var(--line)}
+.kx.gv{border-color:var(--blue);background:var(--tint)}
+.es{display:inline-flex;flex-direction:column;align-items:center;line-height:1;color:var(--blue);padding:0 4px}
+.es small{font-size:13px;font-weight:500;color:var(--mut);white-space:nowrap;margin-bottom:3px}
+.side,.txt{flex:1 1 300px;height:58px;border:2px dashed var(--blue);border-radius:14px;background:var(--card);padding:0 14px;font-size:22px;font-weight:600}
+.txt{width:100%;flex:none;display:block}
+.pv{min-height:1.6em;margin:10px 2px 0;color:var(--mut);font-size:17px}
+.pv .er{color:var(--acc)}
+.co{color:var(--blue)}
+.act{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.pri{background:var(--blue);color:var(--card)}
+.nx{margin-left:auto;background:var(--ink);color:var(--card)}
+.live{display:inline-flex;gap:8px;align-items:center;margin-top:14px;font-size:15px;color:var(--mut);min-height:44px;cursor:pointer}
+.live input{width:20px;height:20px;accent-color:var(--blue)}
+.msg{margin-top:14px;border-radius:14px;font-size:17px}
+.msg:not(:empty){padding:14px 18px}
+.msg.ok{background:var(--okbg);color:#fff}.msg.bad{background:var(--badbg);color:#fff}.msg.info{background:var(--tint)}
+.msg.ok .co,.msg.bad .co{color:#fff;text-decoration:underline}
+.msg button{min-height:36px;margin-left:8px;background:var(--card);color:var(--ink)}
+.empty{font-size:17px;color:var(--mut);margin:0;font-weight:500}
+</style>
+<style>
+.kb{margin-top:16px;border-radius:16px;background:var(--pale);padding:10px}
+.kt{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.kt button{min-height:38px;font-size:14px;padding:0 12px;background:transparent;border:1.5px solid var(--line);font-weight:500}
+.kt button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.kp{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px}
+.kp.all{max-height:216px;overflow-y:auto;padding-right:2px}
+.kl{margin:10px 2px 4px;font-size:13px;color:var(--mut)}
+.kr{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px}
+.kr.sg{grid-template-columns:repeat(auto-fit,minmax(40px,1fr));margin-top:8px}
+.kr.ed{grid-template-columns:repeat(auto-fit,minmax(64px,1fr));margin-top:8px}
+.ky{min-height:46px;padding:0 2px;border-radius:10px;background:var(--card);font-size:18px;font-weight:600;box-shadow:0 1.5px 0 var(--line)}
+.ky.el{color:var(--blue)}
+.ky.ix{background:var(--tint)}
+.ky.ix .ph{font-style:normal;color:var(--mut);font-weight:400;font-size:15px}
+.ky.ix sub{font-size:.85em;vertical-align:-.45em;color:var(--blue)}
+.ky.bs,.ky.cl{background:var(--ink);color:var(--card);font-size:15px}
+.ky.kbo{grid-column:1/-1;min-height:40px;background:transparent;box-shadow:none;border:1.5px solid var(--line);font-size:14px;font-weight:500}
+.kon{margin-top:12px;background:transparent;border:1.5px solid var(--line);font-weight:500;font-size:15px}
+</style>
+<main class="band">
+  <div class="wrap">
+
+    <section id="v-train" aria-label="Тренажёр">
+      <div class="mods" id="modes">
+        <button type="button" data-m="k" aria-pressed="true">Расставить коэффициенты</button>
+        <button type="button" data-m="r" aria-pressed="false">Дописать после «=»</button>
+        <button type="button" data-m="l" aria-pressed="false">Дописать до «=»</button>
+      </div>
+      <div class="flt">
+        <div class="chips" id="types" aria-label="Тип реакции"></div>
+        <div class="chips" id="lvls" aria-label="Сложность"></div>
+      </div>
+      <div class="board">
+        <div class="meta" id="meta"></div>
+        <p class="ask" id="ask"></p>
+        <div class="eq" id="eq"></div>
+        <div class="pv" id="pv"></div>
+        <div id="kbT"></div>
+        <div class="act" id="act">
+          <button type="button" id="bCheck" class="pri">Проверить</button>
+          <button type="button" id="bHint">Подсказка</button>
+          <button type="button" id="bAns">Ответ</button>
+          <button type="button" id="bNext" class="nx">Следующая →</button>
+        </div>
+        <label class="live"><input type="checkbox" id="live"> Считать атомы на ходу</label>
+        <div class="msg" id="msg" aria-live="polite"></div>
+        <div class="bal" id="bal"></div>
+      </div>
+    </section>
+
+    <section id="v-free" aria-label="Проверить свою реакцию" hidden>
+      <div class="board">
+        <h2 class="bt">Проверьте своё уравнение</h2>
+        <p class="ask">Напишите реакцию целиком, с коэффициентами или без. Приложение посчитает атомы с обеих сторон, а если попросите, уравняет само.</p>
+        <input id="fIn" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Например: Fe + Cl₂ = FeCl₃" aria-label="Уравнение реакции">
+        <div class="pv" id="fPv"></div>
+        <div id="kbF"></div>
+        <div class="act">
+          <button type="button" id="fChk" class="pri">Проверить</button>
+          <button type="button" id="fSolve">Уравнять за меня</button>
+          <button type="button" id="fAdd">В мои задания</button>
+        </div>
+        <div class="msg" id="fMsg" aria-live="polite"></div>
+        <div class="bal" id="fBal"></div>
+      </div>
+    </section>
+
+    <section id="v-mine" aria-label="Мои реакции" hidden>
+      <style>
+      .bt{font-size:clamp(22px,3vw,30px)}
+      .row2{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-top:14px}
+      .row2 label{display:grid;gap:4px;font-size:14px;color:var(--mut);flex:1 1 180px}
+      .row2 select,.row2 input{height:48px;border:2px solid var(--line);border-radius:12px;background:var(--card);padding:0 12px;color:var(--ink)}
+      .list{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:10px}
+      .list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;background:var(--pale);border-radius:14px;padding:14px 16px}
+      .le{font-size:clamp(18px,2.4vw,22px);font-weight:600}
+      .lm{grid-column:1;font-size:14px;color:var(--mut)}
+      .lb{grid-column:2;grid-row:1/3;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+      .lb button{background:var(--card)}
+      @media(max-width:560px){.list li{grid-template-columns:1fr}.lb{grid-column:1;grid-row:auto;justify-content:flex-start}}
+      </style>
+      <div class="board">
+        <h2 class="bt">Мои реакции</h2>
+        <p class="ask">Впишите реакцию, и она станет заданием в тренажёре во всех трёх режимах. Коэффициенты можно не ставить: я расставлю их сам.</p>
+        <input id="aEq" class="txt" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Например: Zn + H₂SO₄ = ZnSO₄ + H₂" aria-label="Новая реакция">
+        <div class="pv" id="aPv"></div>
+        <div id="kbM"></div>
+        <div class="row2">
+          <label for="aT">Тип реакции
+            <select id="aT">
+              <option>соединение</option><option>разложение</option><option>замещение</option><option>обмен</option><option>горение</option><option>ОВР</option><option selected>другое</option>
+            </select>
+          </label>
+          <label for="aN">Условия над «=», если нужны
+            <input id="aN" autocomplete="off" placeholder="t°, кат., конц.">
+          </label>
+          <button type="button" id="aAdd" class="pri">Добавить</button>
+        </div>
+        <div class="msg" id="aMsg" aria-live="polite"></div>
+        <ol class="list" id="list"></ol>
+        <div class="act">
+          <button type="button" id="aTrain">Решать только мои</button>
+          <button type="button" id="aCopy">Скопировать список</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<style>
+.bal{margin-top:16px;display:grid;gap:6px}
+.bal:empty{display:none}
+.bh,.br{display:grid;grid-template-columns:minmax(46px,8.5em) 2.4em minmax(0,1fr) 1.6em minmax(0,1fr) 2.4em;gap:8px;align-items:center}
+.bh{font-size:13px;color:var(--mut)}
+.bh .a{grid-column:2/4;text-align:end}.bh .b{grid-column:5/7}
+.el{display:flex;align-items:center;gap:8px}
+.el b{display:grid;place-items:center;width:40px;height:40px;border-radius:9px;background:var(--tint);font-size:17px;flex:none}
+.el small{font-size:14px;color:var(--mut)}
+.br .n{font-weight:700;font-size:18px;text-align:center}
+.bar{height:12px;border-radius:6px;background:var(--pale);display:flex;overflow:hidden}
+.bar.l{justify-content:flex-end}
+.bar i{display:block;height:100%;background:var(--blue);border-radius:6px}
+.br.no .bar i{background:var(--acc)}
+.br.no .el b{background:var(--acc);color:#fff}
+.mid{text-align:center;font-weight:700;color:var(--blue)}
+.br.no .mid{color:var(--acc)}
+@media(max-width:600px){.el small{display:none}.bh,.br{grid-template-columns:40px 2em minmax(0,1fr) 1.2em minmax(0,1fr) 2em;gap:6px}}
+</style>
+
+<style>
+.foot{background:var(--band);color:#fff;margin-top:clamp(18px,3vw,36px)}
+.foot h2{font-size:clamp(22px,3vw,30px)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:20px}
+.rules div{background:rgba(255,255,255,.1);border-radius:16px;padding:16px 18px;color:#e3ebff}
+.rules b{display:block;color:#fff;font-size:20px;margin-bottom:4px}
+</style>
+<footer class="band foot">
+  <div class="wrap">
+    <h2>Как записывать формулы</h2>
+    <div class="rules">
+      <div><b>Индексы</b>Цифра сразу после символа или скобки сама становится маленькой: H2SO4 превращается в H₂SO₄.</div>
+      <div><b>Коэффициенты</b>Большая цифра в начале формулы: 2H₂O. Единицу не пишут, пустая клетка тоже значит 1.</div>
+      <div><b>Скобки</b>Круглые и квадратные: Ca(OH)₂, Al₂(SO₄)₃, K₄[Fe(CN)₆], Na[Al(OH)₄].</div>
+      <div><b>Кристаллогидраты</b>Через точку: CuSO₄·5H₂O. Точку можно поставить клавишей «·» или звёздочкой.</div>
+      <div><b>Стрелки и пометки</b>↑, ↓, (г), (тв) ставьте по желанию — на проверку они не влияют. «=» и «→» значат одно и то же.</div>
+      <div><b>Русская раскладка</b>Буквы С, Н, О, Р, К, В, М, Т набранные кириллицей, тоже узнаются как латинские.</div>
+    </div>
+  </div>
+</footer>
+
+<script>
+{
+// ===CORE START===
+const EL_LIST='H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' ');
+const EL=new Set(EL_LIST);
+const CYR={'А':'A','В':'B','С':'C','Е':'E','Н':'H','К':'K','М':'M','О':'O','Р':'P','Т':'T','Х':'X','а':'a','с':'c','е':'e','о':'o','р':'p','х':'x'};
+const SUBS='₀₁₂₃₄₅₆₇₈₉';
+const clean=s=>String(s)
+  .replace(/\((?:г|ж|тв|р-р|р|aq|s|l|g|газ|конц|разб)\.?\)/gi,'')
+  .replace(/[₀-₉]/g,c=>String(SUBS.indexOf(c)))
+  .replace(/[А-Яа-яЁё]/g,c=>CYR[c]??c)
+  .replace(/[.*•∙⋅]/g,'·')
+  .replace(/\s+/g,'');
+function parseFormula(f){
+  const total={};
+  for(const part of f.split('·')){
+    if(!part) throw Error('лишняя точка');
+    let body=part,mult=1;
+    const m=part.match(/^(\d+)(.+)$/);
+    if(m&&/^[A-Z(\[]/.test(m[2])){mult=+m[1];body=m[2];if(!mult)throw Error('множитель не может быть нулём')}
+    let i=0;
+    const num=()=>{let s='';while(i<body.length&&/\d/.test(body[i]))s+=body[i++];if(s&&+s===0)throw Error('индекс не может быть нулём');return s?+s:1};
+    const grp=close=>{
+      const c={};
+      while(i<body.length){
+        const ch=body[i];
+        if(ch==='('||ch==='['){i++;const inner=grp(ch==='('?')':']');const n=num();for(const k in inner)c[k]=(c[k]||0)+inner[k]*n}
+        else if(ch===')'||ch===']'){if(ch!==close)throw Error('скобки не совпадают');i++;if(!Object.keys(c).length)throw Error('пустые скобки');return c}
+        else if(/[A-Z]/.test(ch)){let s=ch;i++;if(i<body.length&&/[a-z]/.test(body[i]))s+=body[i++];if(!EL.has(s))throw Error(`нет элемента «${s}»`);const n=num();c[s]=(c[s]||0)+n}
+        else if(/[a-z]/.test(ch))throw Error(`«${ch}» — символ элемента пишется с заглавной буквы`);
+        else if(/\d/.test(ch))throw Error('цифра не на своём месте');
+        else throw Error(`непонятный знак «${ch}»`);
+      }
+      if(close)throw Error('не закрыта скобка');
+      return c;
+    };
+    const c=grp(null);
+    if(!Object.keys(c).length)throw Error('пустая формула');
+    for(const k in c)total[k]=(total[k]||0)+c[k]*mult;
+  }
+  return total;
+}
+const key=c=>Object.keys(c).sort().map(k=>k+c[k]).join('');
+function parseSide(s){
+  const t=clean(s);
+  if(!t)throw Error('пусто');
+  return t.split('+').map(x=>{
+    if(!x)throw Error('лишний знак «+»');
+    const arrow=x.includes('↑')?'↑':x.includes('↓')?'↓':'';
+    const y=x.replace(/[↑↓]/g,'');
+    const m=y.match(/^(\d*)(.*)$/);
+    const k=m[1]?+m[1]:1;
+    if(k<1)throw Error('коэффициент не может быть нулём');
+    if(!m[2])throw Error('после коэффициента нет формулы');
+    const c=parseFormula(m[2]);
+    return {k,f:m[2],d:m[2]+arrow,c,ck:key(c)};
+  });
+}
+function parseEq(s){
+  const parts=String(s).replace(/->|=>|→|⟶|⇄|⇌|⟹/g,'=').split(/=+/);
+  if(parts.length!==2)throw Error('нужен ровно один знак «=»');
+  if(!parts[0].trim())throw Error('слева от «=» пусто');
+  if(!parts[1].trim())throw Error('справа от «=» пусто');
+  return {L:parseSide(parts[0]),R:parseSide(parts[1])};
+}
+function atoms(L,R,kl,kr){
+  const els=[],l={},r={};
+  const add=(arr,ks,o)=>arr.forEach((s,i)=>{for(const e in s.c){if(!els.includes(e))els.push(e);o[e]=(o[e]||0)+s.c[e]*ks[i]}});
+  add(L,kl,l);add(R,kr,r);
+  return els.map(e=>({e,l:l[e]||0,r:r[e]||0}));
+}
+const gcd=(a,b)=>{a=Math.abs(a);b=Math.abs(b);while(b)[a,b]=[b,a%b];return a};
+const gcdAll=a=>a.reduce(gcd,0);
+function solve(L,R){
+  const sp=[...L.map(s=>[s.c,1n]),...R.map(s=>[s.c,-1n])],n=sp.length;
+  const els=[...new Set(sp.flatMap(([c])=>Object.keys(c)))];
+  const M=els.map(e=>sp.map(([c,sg])=>BigInt(c[e]||0)*sg));
+  const ab=x=>x<0n?-x:x,g=(a,b)=>{a=ab(a);b=ab(b);while(b)[a,b]=[b,a%b];return a};
+  const red=row=>{const d=row.reduce((a,v)=>g(a,v),0n);return d>1n?row.map(v=>v/d):row};
+  const piv=[];let r=0;
+  for(let c=0;c<n&&r<M.length;c++){
+    const p=M.findIndex((row,i)=>i>=r&&row[c]!==0n);
+    if(p<0)continue;
+    [M[r],M[p]]=[M[p],M[r]];
+    for(let i=0;i<M.length;i++){
+      if(i===r||M[i][c]===0n)continue;
+      const a=M[r][c],b=M[i][c];
+      M[i]=red(M[i].map((v,j)=>v*a-M[r][j]*b));
+    }
+    piv.push(c);r++;
+  }
+  const free=[...Array(n).keys()].filter(c=>!piv.includes(c));
+  if(!free.length)return null;
+  let Lc=1n;
+  piv.forEach((c,i)=>{const a=ab(M[i][c]);Lc=Lc/g(Lc,a)*a});
+  const x=Array(n).fill(0n);
+  free.forEach(c=>{x[c]=Lc});
+  piv.forEach((c,i)=>{let s=0n;free.forEach(f=>{s+=M[i][f]});x[c]=(-s*Lc)/M[i][c]});
+  const d=x.reduce((a,v)=>g(a,v),0n);
+  if(!d)return null;
+  let y=x.map(v=>v/d);
+  if(y.every(v=>v<=0n))y=y.map(v=>-v);
+  if(y.some(v=>v<=0n))return null;
+  return {k:y.map(Number),multi:free.length>1};
+}
+const BANK=[
+["2H2 + O2 = 2H2O","соединение",""],
+["4Na + O2 = 2Na2O","соединение",""],
+["2Mg + O2 = 2MgO","соединение","t°"],
+["4Al + 3O2 = 2Al2O3","соединение","t°"],
+["4P + 5O2 = 2P2O5","соединение","t°"],
+["N2 + 3H2 = 2NH3","соединение","t°, p, кат."],
+["2Fe + 3Cl2 = 2FeCl3","соединение","t°"],
+["2SO2 + O2 = 2SO3","соединение","t°, кат."],
+["SO3 + H2O = H2SO4","соединение",""],
+["P2O5 + 3H2O = 2H3PO4","соединение",""],
+["CaO + H2O = Ca(OH)2","соединение",""],
+["4NO2 + O2 + 2H2O = 4HNO3","соединение",""],
+["CaCO3 = CaO + CO2↑","разложение","t°"],
+["2KClO3 = 2KCl + 3O2↑","разложение","t°, кат."],
+["2HgO = 2Hg + O2↑","разложение","t°"],
+["2H2O2 = 2H2O + O2↑","разложение","кат."],
+["Cu(OH)2 = CuO + H2O","разложение","t°"],
+["2Fe(OH)3 = Fe2O3 + 3H2O","разложение","t°"],
+["2NaHCO3 = Na2CO3 + H2O + CO2↑","разложение","t°"],
+["2KMnO4 = K2MnO4 + MnO2 + O2↑","разложение","t°"],
+["CuSO4·5H2O = CuSO4 + 5H2O","разложение","t°"],
+["2KNO3 = 2KNO2 + O2↑","разложение","t°"],
+["2Cu(NO3)2 = 2CuO + 4NO2↑ + O2↑","разложение","t°"],
+["Zn + 2HCl = ZnCl2 + H2↑","замещение",""],
+["Fe + CuSO4 = FeSO4 + Cu","замещение",""],
+["2Na + 2H2O = 2NaOH + H2↑","замещение",""],
+["2Al + 6HCl = 2AlCl3 + 3H2↑","замещение",""],
+["Cl2 + 2KBr = 2KCl + Br2","замещение",""],
+["CuO + H2 = Cu + H2O","замещение","t°"],
+["2Al + Fe2O3 = Al2O3 + 2Fe","замещение","t°"],
+["Fe3O4 + 4H2 = 3Fe + 4H2O","замещение","t°"],
+["Cu + 2AgNO3 = Cu(NO3)2 + 2Ag","замещение",""],
+["NaOH + HCl = NaCl + H2O","обмен",""],
+["2NaOH + H2SO4 = Na2SO4 + 2H2O","обмен",""],
+["BaCl2 + H2SO4 = BaSO4↓ + 2HCl","обмен",""],
+["AgNO3 + NaCl = AgCl↓ + NaNO3","обмен",""],
+["CuSO4 + 2NaOH = Cu(OH)2↓ + Na2SO4","обмен",""],
+["3Ca(OH)2 + 2H3PO4 = Ca3(PO4)2↓ + 6H2O","обмен",""],
+["Al2(SO4)3 + 6NaOH = 2Al(OH)3↓ + 3Na2SO4","обмен",""],
+["Na2CO3 + 2HCl = 2NaCl + H2O + CO2↑","обмен",""],
+["FeCl3 + 3KOH = Fe(OH)3↓ + 3KCl","обмен",""],
+["2NH4Cl + Ca(OH)2 = CaCl2 + 2NH3↑ + 2H2O","обмен","t°"],
+["Fe2O3 + 6HCl = 2FeCl3 + 3H2O","обмен",""],
+["3BaCl2 + Al2(SO4)3 = 3BaSO4↓ + 2AlCl3","обмен",""],
+["3FeCl2 + 2K3[Fe(CN)6] = Fe3[Fe(CN)6]2↓ + 6KCl","обмен",""],
+["CH4 + 2O2 = CO2 + 2H2O","горение",""],
+["2C2H6 + 7O2 = 4CO2 + 6H2O","горение",""],
+["C3H8 + 5O2 = 3CO2 + 4H2O","горение",""],
+["2C2H2 + 5O2 = 4CO2 + 2H2O","горение",""],
+["C2H5OH + 3O2 = 2CO2 + 3H2O","горение",""],
+["C6H12O6 + 6O2 = 6CO2 + 6H2O","горение",""],
+["2C4H10 + 13O2 = 8CO2 + 10H2O","горение",""],
+["2H2S + 3O2 = 2SO2 + 2H2O","горение",""],
+["4NH3 + 3O2 = 2N2 + 6H2O","горение",""],
+["4FeS2 + 11O2 = 2Fe2O3 + 8SO2","ОВР","t°"],
+["3Cu + 8HNO3 = 3Cu(NO3)2 + 2NO↑ + 4H2O","ОВР","разб."],
+["Cu + 4HNO3 = Cu(NO3)2 + 2NO2↑ + 2H2O","ОВР","конц."],
+["Cu + 2H2SO4 = CuSO4 + SO2↑ + 2H2O","ОВР","конц."],
+["MnO2 + 4HCl = MnCl2 + Cl2↑ + 2H2O","ОВР","конц., t°"],
+["2KMnO4 + 16HCl = 2KCl + 2MnCl2 + 5Cl2↑ + 8H2O","ОВР","конц."],
+["K2Cr2O7 + 14HCl = 2KCl + 2CrCl3 + 3Cl2↑ + 7H2O","ОВР","конц."],
+["4NH3 + 5O2 = 4NO + 6H2O","ОВР","t°, кат."],
+["Fe2O3 + 3CO = 2Fe + 3CO2","ОВР","t°"],
+["2KMnO4 + 5Na2SO3 + 3H2SO4 = 2MnSO4 + 5Na2SO4 + K2SO4 + 3H2O","ОВР",""],
+["2KMnO4 + 3Na2SO3 + H2O = 2MnO2↓ + 3Na2SO4 + 2KOH","ОВР",""],
+["3MnO2 + KClO3 + 6KOH = 3K2MnO4 + KCl + 3H2O","ОВР","сплавление"],
+["2Al + 2NaOH + 6H2O = 2Na[Al(OH)4] + 3H2↑","ОВР",""],
+["4Zn + 10HNO3 = 4Zn(NO3)2 + NH4NO3 + 3H2O","ОВР","очень разб."],
+["8Al + 3KNO3 + 5KOH + 18H2O = 8K[Al(OH)4] + 3NH3↑","ОВР",""],
+["3S + 6NaOH = 2Na2S + Na2SO3 + 3H2O","ОВР","t°"]
+];
+// ===CORE END===
+
+const NAMES={H:'Водород',He:'Гелий',Li:'Литий',Be:'Бериллий',B:'Бор',C:'Углерод',N:'Азот',O:'Кислород',F:'Фтор',Ne:'Неон',Na:'Натрий',Mg:'Магний',Al:'Алюминий',Si:'Кремний',P:'Фосфор',S:'Сера',Cl:'Хлор',Ar:'Аргон',K:'Калий',Ca:'Кальций',Ti:'Титан',V:'Ванадий',Cr:'Хром',Mn:'Марганец',Fe:'Железо',Co:'Кобальт',Ni:'Никель',Cu:'Медь',Zn:'Цинк',As:'Мышьяк',Se:'Селен',Br:'Бром',Sr:'Стронций',Ag:'Серебро',Cd:'Кадмий',Sn:'Олово',Sb:'Сурьма',I:'Иод',Ba:'Барий',W:'Вольфрам',Pt:'Платина',Au:'Золото',Hg:'Ртуть',Pb:'Свинец',Bi:'Висмут',U:'Уран'};
+const TIPS={
+  'обмен':'Сначала уравняйте металлы, потом кислотные остатки целиком — SO₄, PO₄, NO₃ считайте одним блоком. Затем водород, а кислородом проверьте себя.',
+  'горение':'Сначала углерод (CO₂), потом водород (H₂O), кислород — последним. Если для O₂ выходит дробь, удвойте все коэффициенты.',
+  'ОВР':'Найдите элементы, которые меняют степень окисления, и составьте электронный баланс — он даст главные коэффициенты. Остальные атомы уравняйте потом, водород и кислород — в конце.',
+  other:'Начните с элемента, который встречается реже всего. Водород и кислород уравнивайте последними. Коэффициент умножает всю формулу, а индексы менять нельзя.'
+};
+const TYPES=[['all','Все'],['соединение','Соединение'],['разложение','Разложение'],['замещение','Замещение'],['обмен','Обмен'],['горение','Горение'],['ОВР','ОВР'],['my','Мои']];
+const LVLS=[['all','Любая сложность'],['1','Лёгкие'],['2','Средние'],['3','Сложные']];
+const COMMON='H O C N S P Cl Na K Ca Mg Al Fe Cu Zn Ag Ba Mn Cr Br Si'.split(' ');
+const GROUPS='OH SO4 SO3 NO3 NO2 PO4 CO3 HCO3 NH4 MnO4 Cr2O7 SiO3 CN H2O'.split(' ');
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=d=>esc(d).replace(/([A-Za-z\)\]])(\d+)/g,'$1<sub>$2</sub>');
+const toSub=s=>String(s).replace(/([A-Za-zА-Яа-яЁё\)\]₀-₉])(\d+)/g,(m,a,d)=>a+[...d].map(x=>SUBS[x]).join(''));
+const fo=d=>`<span class="fo">${fmt(d)}</span>`;
+const term=(k,d)=>(k>1?`<b class="co">${k}</b>`:'')+fo(d);
+const sign=n=>`<span class="es">${n?`<small>${esc(n)}</small>`:''}<span>=</span></span>`;
+const eqHTML=(L,R,kl,kr,n)=>L.map((s,i)=>term(kl[i],s.d)).join(' + ')+` ${n?`<small>(${esc(n)})</small> `:''}= `+R.map((s,i)=>term(kr[i],s.d)).join(' + ');
+const eqStr=(L,R,kl,kr)=>L.map((s,i)=>(kl[i]>1?kl[i]:'')+s.d).join(' + ')+' = '+R.map((s,i)=>(kr[i]>1?kr[i]:'')+s.d).join(' + ');
+const sideStr=(arr,ks)=>arr.map((s,i)=>(ks[i]>1?ks[i]:'')+s.d).join(' + ');
+const sig=(L,R)=>L.map(s=>s.ck).sort().join('+')+'='+R.map(s=>s.ck).sort().join('+');
+const many=n=>['','одного вещества','двух веществ','трёх веществ','четырёх веществ'][n]||n+' веществ';
+
+const KEY='chem-eq-trainer-v1';
+const st={ok:0,tries:0,streak:0,best:0,my:[],live:false,kb:true};
+try{Object.assign(st,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+
+const S={v:'train',m:'k',ty:'all',lv:'all',id:null,k:[],txt:'',h:0,rev:false,done:false,given:[],seen:[],free:'Fe + Cl2 = FeCl3',add:'',an:'',at:'другое',kt:0};
+const TGT={};
+let TASKS=[],lastDel=null;
+
+function mkTask(id,e,t,n,my){
+  const q=parseEq(e),ans=[...q.L,...q.R].map(s=>s.k),s=ans.length,mx=Math.max(...ans);
+  return {id,e,t,n,my,L:q.L,R:q.R,ans,lv:s>=5||mx>=8?3:s<=3&&mx<=3?1:2};
+}
+function rebuild(){
+  TASKS=[...BANK.map((b,i)=>mkTask('b'+i,b[0],b[1],b[2],false)),...st.my.flatMap(m=>{try{return [mkTask(m.id,m.e,m.t,m.n,true)]}catch(e){return []}})];
+}
+const pool=()=>TASKS.filter(t=>(S.ty==='all'||(S.ty==='my'?t.my:t.t===S.ty))&&(S.lv==='all'||t.lv===+S.lv));
+const cur=()=>{const p=pool();return p.find(t=>t.id===S.id)||null};
+
+function next(){
+  const p=pool();
+  S.k=[];S.txt='';S.h=0;S.rev=false;S.done=false;S.given=[];
+  if(!p.length){S.id=null;drawTrain();return}
+  let c=p.filter(t=>!S.seen.includes(t.id)&&t.id!==S.id);
+  if(!c.length)c=p.filter(t=>t.id!==S.id);
+  if(!c.length)c=p;
+  const t=c[Math.floor(Math.random()*c.length)];
+  S.id=t.id;S.seen=[...S.seen,t.id].slice(-Math.min(14,Math.max(1,p.length-1)));
+  drawTrain();
+}
+
+function say(id,cls,html){const m=$(id);m.className='msg '+(html?cls:'');m.innerHTML=html||''}
+function showBal(id,rows){
+  if(!rows||!rows.length){$(id).innerHTML='';return}
+  const mx=Math.max(1,...rows.flatMap(r=>[r.l,r.r]));
+  $(id).innerHTML=`<div class="bh"><span>Атомы</span><span class="a">слева</span><span></span><span class="b">справа</span></div>`+rows.map(r=>{
+    const ok=r.l===r.r;
+    return `<div class="br ${ok?'ok':'no'}"><span class="el"><b>${esc(r.e)}</b><small>${esc(NAMES[r.e]||'')}</small></span><span class="n">${r.l}</span><span class="bar l"><i style="width:${r.l/mx*100}%"></i></span><span class="mid">${ok?'=':'≠'}</span><span class="bar"><i style="width:${r.r/mx*100}%"></i></span><span class="n">${r.r}</span></div>`;
+  }).join('');
+}
+function drawStats(){$('sOk').textContent=st.ok;$('sStr').textContent=st.streak;$('sBest').textContent=st.best}
+
+function kbHTML(view,full,withEq){
+  if(!st.kb)return `<button type="button" class="kon" data-kbon="1">Показать химическую клавиатуру</button>`;
+  const b=(v,label,cls)=>`<button type="button" class="ky ${cls}" data-k="${esc(v)}" aria-label="${esc(v.trim()||label)}">${label}</button>`;
+  let h=`<div class="kb" data-view="${view}">`;
+  if(full){
+    h+=`<div class="kt">${['Элементы','Группы','Все элементы'].map((n,i)=>`<button type="button" data-tab="${i}" aria-pressed="${S.kt===i}">${n}</button>`).join('')}</div>`;
+    const items=S.kt===0?COMMON:S.kt===1?GROUPS:EL_LIST;
+    h+=`<div class="kp ${S.kt===2?'all':''}">${items.map(e=>b(toSub(e),fmt(e),'el')).join('')}</div>`;
+  }
+  h+=`<p class="kl">Коэффициент — большая цифра перед формулой</p><div class="kr">${[...'1234567890'].map(d=>b(d,d,'dg')).join('')}</div>`;
+  if(full){
+    h+=`<p class="kl">Индекс — маленькая цифра после символа или скобки</p><div class="kr">${[...'1234567890'].map(d=>b(SUBS[d],`<i class="ph">x</i><sub>${d}</sub>`,'ix')).join('')}</div>`;
+    const sg=[['+',' + '],...(withEq?[['=',' = ']]:[]),['(','('],[')',')'],['[','['],[']',']'],['·','·'],['↑','↑'],['↓','↓']];
+    h+=`<div class="kr sg">${sg.map(([l,v])=>b(v,l,'sg')).join('')}</div>`;
+  }
+  h+=`<div class="kr ed">${b('<','‹','mv')}${b('>','›','mv')}${b('BS','⌫','bs')}${b('CLR','Стереть','cl')}${b('KBOFF','Клавиатура телефона','kbo')}</div></div>`;
+  return h;
+}
+function kbFix(){
+  document.querySelectorAll('.kx').forEach(e=>e.setAttribute('inputmode',st.kb?'none':'numeric'));
+  ['side','fIn','aEq'].forEach(id=>{const e=$(id);if(e)e.setAttribute('inputmode',st.kb?'none':'text')});
+}
+function drawKbs(){
+  $('kbT').innerHTML=cur()?kbHTML('train',S.m!=='k',false):'';
+  $('kbF').innerHTML=kbHTML('free',true,true);
+  $('kbM').innerHTML=kbHTML('mine',true,true);
+  kbFix();
+}
+
+function drawTrain(){
+  document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===S.m));
+  $('types').innerHTML=TYPES.map(([v,l])=>`<button type="button" data-ty="${v}" aria-pressed="${S.ty===v}">${l}</button>`).join('');
+  $('lvls').innerHTML=LVLS.map(([v,l])=>`<button type="button" data-lv="${v}" aria-pressed="${S.lv===v}">${l}</button>`).join('');
+  $('live').checked=!!st.live;
+  say('msg','','');$('bal').innerHTML='';$('pv').innerHTML='';
+  const t=cur();
+  $('act').hidden=!t;
+  if(!t){
+    $('meta').innerHTML='';$('ask').textContent='';
+    $('eq').innerHTML=`<p class="empty">${S.ty==='my'?'Своих реакций пока нет. Добавьте их на вкладке «Мои реакции» — и они появятся здесь.':'Под этот фильтр заданий нет. Выберите другой тип или сложность.'}</p>`;
+    $('kbT').innerHTML='';return;
+  }
+  $('meta').innerHTML=`<span class="tag">${esc(t.t)}</span><span>${['','лёгкая','средняя','сложная'][t.lv]}</span>${t.my?'<span>моя реакция</span>':''}<span>заданий в подборке: ${pool().length}</span>`;
+  $('ask').textContent=S.m==='k'?'Расставьте коэффициенты. Пустая клетка — это 1.':S.m==='r'?'Допишите, что получится после «=», и расставьте все коэффициенты.':'Допишите исходные вещества до «=» и расставьте все коэффициенты.';
+  const nL=t.L.length;
+  const box=(i,s)=>`<span class="sp"><input class="kx" id="k${i}" maxlength="2" autocomplete="off" aria-label="Коэффициент перед ${esc(s.d)}"><span class="fo">${fmt(s.d)}</span></span>`;
+  const side=ph=>`<input id="side" class="side" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ph}" aria-label="${S.m==='r'?'Продукты реакции':'Исходные вещества'}">`;
+  const left=S.m==='l'?side('исходные вещества, например 2Na + Cl₂'):t.L.map((s,i)=>box(i,s)).join('<i>+</i>');
+  const right=S.m==='r'?side('продукты, например 2NaCl + H₂O'):t.R.map((s,j)=>box(nL+j,s)).join('<i>+</i>');
+  $('eq').innerHTML=left+sign(t.n)+right;
+  document.querySelectorAll('#eq .kx').forEach(e=>{const i=+e.id.slice(1);e.value=S.k[i]||'';e.classList.toggle('gv',S.given.includes(i))});
+  if($('side')){$('side').value=S.txt;preview('pv',S.txt,'side')}
+  $('kbT').innerHTML=kbHTML('train',S.m!=='k',false);
+  kbFix();
+  if(st.live)liveBal();
+}
+
+function preview(id,val,kind){
+  const v=kind==='side'?String(val).replace(/^[\s=→]+|[\s=→]+$/g,''):val;
+  if(!String(v).trim()){$(id).innerHTML='';return}
+  try{
+    if(kind==='side'){const U=parseSide(v);$(id).innerHTML='Читаю как: '+U.map(s=>term(s.k,s.d)).join(' + ')}
+    else{const q=parseEq(v);$(id).innerHTML='Читаю как: '+eqHTML(q.L,q.R,q.L.map(s=>s.k),q.R.map(s=>s.k),'')}
+  }catch(e){$(id).innerHTML=`<span class="er">Пока не читается: ${esc(e.message)}</span>`}
+}
+
+function current(t){
+  const nL=t.L.length,kv=i=>S.k[i]?+S.k[i]:1;
+  let L=t.L,R=t.R,kl=t.L.map((_,i)=>kv(i)),kr=t.R.map((_,j)=>kv(nL+j)),U=null;
+  if(S.m!=='k'){
+    const raw=String(S.txt).replace(/^[\s=→]+|[\s=→]+$/g,'');
+    U=parseSide(raw);
+    if(S.m==='r'){R=U;kr=U.map(u=>u.k)}else{L=U;kl=U.map(u=>u.k)}
+  }
+  return {L,R,kl,kr,U};
+}
+function liveBal(){
+  const t=cur();if(!t)return;
+  try{const c=current(t);showBal('bal',atoms(c.L,c.R,c.kl,c.kr))}catch(e){$('bal').innerHTML=''}
+}
+function fail(){st.streak=0}
+function check(){
+  const t=cur();if(!t)return;
+  if(S.k.some(v=>v&&+v===0))return say('msg','bad','Коэффициент не может быть нулём.');
+  if(S.m!=='k'&&!String(S.txt).replace(/[\s=→]/g,''))return say('msg','bad',`Сначала допишите вещества ${S.m==='r'?'после':'до'} «=».`);
+  let c;
+  try{c=current(t)}catch(e){return say('msg','bad','Не могу прочитать запись: '+esc(e.message)+'.')}
+  st.tries++;
+  if(c.U){
+    const exp=S.m==='r'?t.R:t.L,rest=[...exp],extra=[];
+    c.U.forEach(u=>{const i=rest.findIndex(e=>e.ck===u.ck);if(i<0)extra.push(u);else rest.splice(i,1)});
+    if(extra.length||rest.length){
+      const same=atoms(c.L,c.R,c.kl,c.kr).every(r=>r.l===r.r);
+      const m=[];
+      if(extra.length)m.push(`В этой реакции нет: ${extra.map(u=>fo(u.d)).join(', ')}.`);
+      if(rest.length)m.push(`Не хватает ещё ${many(rest.length)}.`);
+      if(same)m.push('Атомы при этом сходятся, но здесь получается другое.');
+      if(!extra.length&&!rest.length)m.push('Проверьте формулы.');
+      m.push('Если застряли, нажмите «Подсказка».');
+      fail();save();drawStats();$('bal').innerHTML='';
+      return say('msg','bad',m.join(' '));
+    }
+  }
+  const rows=atoms(c.L,c.R,c.kl,c.kr),ok=rows.every(r=>r.l===r.r),g=gcdAll([...c.kl,...c.kr]);
+  showBal('bal',rows);
+  if(ok&&g===1){
+    if(!S.rev&&!S.done){st.ok++;st.streak++;st.best=Math.max(st.best,st.streak)}
+    S.done=true;
+    say('msg','ok',`Верно! ${eqHTML(c.L,c.R,c.kl,c.kr,t.n)}${S.rev?'<br>Ответ был открыт, поэтому в счёт не пошло.':''}`);
+  }else if(ok){
+    say('msg','info',`Атомы сходятся, но все коэффициенты делятся на ${g}. Сократите их — нужны наименьшие целые числа.`);
+  }else{
+    fail();
+    const bad=rows.filter(r=>r.l!==r.r).map(r=>`${esc(r.e)} — слева ${r.l}, справа ${r.r}`).join('; ');
+    say('msg','bad',`Пока не сходится: ${bad}.`);
+  }
+  save();drawStats();
+}
+function hint(){
+  const t=cur();if(!t)return;
+  S.h++;
+  const nL=t.L.length;
+  if(S.m!=='k'&&S.h===1){
+    const miss=S.m==='r'?t.R:t.L;
+    return say('msg','info',`${S.m==='r'?'Должно получиться':'Исходные вещества'}: ${miss.map(s=>fo(s.d)).join(', ')}. Осталось записать и расставить коэффициенты.`);
+  }
+  const step=S.m==='k'?S.h:S.h-1;
+  if(step===1){
+    say('msg','info',TIPS[t.t]||TIPS.other);
+    liveBal();return;
+  }
+  const idx=[...Array(t.ans.length).keys()].filter(i=>S.m==='k'||(S.m==='r'?i<nL:i>=nL));
+  const i=idx.find(i=>(S.k[i]?+S.k[i]:1)!==t.ans[i]);
+  if(i!==undefined){
+    S.k[i]=String(t.ans[i]);S.given.push(i);
+    const e=$('k'+i);if(e){e.value=S.k[i];e.classList.add('gv')}
+    const s=[...t.L,...t.R][i];
+    say('msg','info',`Перед ${fo(s.d)} ставится ${t.ans[i]}.`);
+    if(st.live)liveBal();
+    return;
+  }
+  if(S.m==='k')return say('msg','info','Все коэффициенты в клетках уже верные — нажмите «Проверить».');
+  const miss=S.m==='r'?t.R:t.L,off=S.m==='r'?nL:0;
+  const j=(step-2)%miss.length;
+  say('msg','info',`В клетках всё верно. Перед ${fo(miss[j].d)} ставится ${t.ans[off+j]}.`);
+}
+function answer(){
+  const t=cur();if(!t)return;
+  S.rev=true;
+  const nL=t.L.length,al=t.ans.slice(0,nL),ar=t.ans.slice(nL);
+  t.ans.forEach((a,i)=>{if(S.m==='k'||(S.m==='r'?i<nL:i>=nL)){S.k[i]=String(a);if(!S.given.includes(i))S.given.push(i)}});
+  if(S.m==='r')S.txt=toSub(sideStr(t.R,ar));
+  if(S.m==='l')S.txt=toSub(sideStr(t.L,al));
+  document.querySelectorAll('#eq .kx').forEach(e=>{const i=+e.id.slice(1);e.value=S.k[i]||'';e.classList.toggle('gv',S.given.includes(i))});
+  if($('side')){$('side').value=S.txt;preview('pv',S.txt,'side')}
+  say('msg','info','Ответ: '+eqHTML(t.L,t.R,al,ar,t.n));
+  showBal('bal',atoms(t.L,t.R,al,ar));
+}
+
+function onlyOneSide(q){
+  const l=new Set(q.L.flatMap(s=>Object.keys(s.c))),r=new Set(q.R.flatMap(s=>Object.keys(s.c)));
+  return [...l].filter(e=>!r.has(e)).concat([...r].filter(e=>!l.has(e)));
+}
+function fCheck(){
+  let q;try{q=parseEq($('fIn').value)}catch(e){$('fBal').innerHTML='';return say('fMsg','bad','Не могу прочитать: '+esc(e.message)+'.')}
+  const kl=q.L.map(s=>s.k),kr=q.R.map(s=>s.k),rows=atoms(q.L,q.R,kl,kr),ok=rows.every(r=>r.l===r.r),g=gcdAll([...kl,...kr]);
+  showBal('fBal',rows);
+  if(ok&&g===1)say('fMsg','ok','Уравнено верно: '+eqHTML(q.L,q.R,kl,kr,''));
+  else if(ok)say('fMsg','info',`Атомы сходятся, но все коэффициенты делятся на ${g}. Сократите их.`);
+  else{
+    const one=onlyOneSide(q);
+    say('fMsg','bad',one.length?`Элемент ${one.map(esc).join(', ')} есть только с одной стороны — проверьте формулы.`:`Не уравнено: ${rows.filter(r=>r.l!==r.r).map(r=>`${esc(r.e)} — слева ${r.l}, справа ${r.r}`).join('; ')}. Попробуйте ещё или нажмите «Уравнять за меня».`);
+  }
+}
+function fSolve(){
+  let q;try{q=parseEq($('fIn').value)}catch(e){return say('fMsg','bad','Не могу прочитать: '+esc(e.message)+'.')}
+  const one=onlyOneSide(q);
+  if(one.length){$('fBal').innerHTML='';return say('fMsg','bad',`Элемент ${one.map(esc).join(', ')} есть только с одной стороны — такую реакцию уравнять нельзя. Проверьте формулы.`)}
+  const r=solve(q.L,q.R);
+  if(!r){$('fBal').innerHTML='';return say('fMsg','bad','Не получается уравнять: проверьте формулы веществ.')}
+  const nL=q.L.length,kl=r.k.slice(0,nL),kr=r.k.slice(nL);
+  $('fIn').value=S.free=toSub(eqStr(q.L,q.R,kl,kr));
+  preview('fPv',S.free,'eq');
+  showBal('fBal',atoms(q.L,q.R,kl,kr));
+  say('fMsg','ok','Готово: '+eqHTML(q.L,q.R,kl,kr,'')+(r.multi?'<br>У этой реакции несколько вариантов коэффициентов, это один из них.':''));
+}
+function addMine(e,t,n){
+  let q;try{q=parseEq(e)}catch(err){return [false,'Не могу прочитать: '+esc(err.message)+'.']}
+  const nL=q.L.length,given=[...q.L,...q.R].map(s=>s.k);
+  const okGiven=atoms(q.L,q.R,given.slice(0,nL),given.slice(nL)).every(r=>r.l===r.r)&&gcdAll(given)===1;
+  let k=given,note='';
+  if(!okGiven){
+    const one=onlyOneSide(q);
+    if(one.length)return [false,`Элемент ${one.map(esc).join(', ')} есть только с одной стороны — проверьте формулы.`];
+    const r=solve(q.L,q.R);
+    if(!r)return [false,'Эту реакцию не получается уравнять — проверьте формулы.'];
+    k=r.k;note=given.some(x=>x>1)?' Ваши коэффициенты не сходились, я поставил правильные.':' Коэффициенты расставил сам.';
+    if(r.multi)note+=' У неё несколько вариантов коэффициентов, проверка примет любой верный.';
+  }
+  const s=sig(q.L,q.R);
+  if(TASKS.some(x=>sig(x.L,x.R)===s))return [false,'Такая реакция уже есть в тренажёре.'];
+  const str=eqStr(q.L,q.R,k.slice(0,nL),k.slice(nL));
+  st.my.push({id:'m'+Date.now(),e:str,t:t||'другое',n:String(n||'').trim()});
+  save();rebuild();drawMine();
+  return [true,'Добавил: '+eqHTML(q.L,q.R,k.slice(0,nL),k.slice(nL),n)+'.'+note];
+}
+function drawMine(){
+  const my=TASKS.filter(t=>t.my);
+  $('mineN').textContent=my.length||'';
+  $('list').innerHTML=my.length?my.map(t=>{const nL=t.L.length;return `<li><div class="le">${eqHTML(t.L,t.R,t.ans.slice(0,nL),t.ans.slice(nL),'')}</div><div class="lm">${esc(t.t)}${t.n?' · '+esc(t.n):''}</div><div class="lb"><button type="button" data-go="${esc(t.id)}">Решать</button><button type="button" data-del="${esc(t.id)}">Удалить</button></div></li>`}).join(''):'<li class="empty">Здесь появятся ваши реакции. Впишите первую выше.</li>';
+}
+
+function view(v){
+  S.v=v;
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v));
+  ['train','free','mine'].forEach(x=>{$('v-'+x).hidden=x!==v});
+}
+
+function press(kb,v){
+  const vw=kb.dataset.view;
+  if(v==='KBOFF'){st.kb=false;save();drawKbs();return}
+  let el=TGT[vw];
+  if(!el||!document.contains(el)){el=vw==='free'?$('fIn'):vw==='mine'?$('aEq'):($('side')||document.querySelector('#eq .kx'))}
+  if(!el)return;
+  const fire=()=>el.dispatchEvent(new Event('input',{bubbles:true}));
+  if(el.classList.contains('kx')){
+    if(v==='<'||v==='>'){
+      const all=[...document.querySelectorAll('#eq .kx, #side')],i=all.indexOf(el),n=all[i+(v==='>'?1:-1)];
+      if(n){n.focus();TGT[vw]=n}return;
+    }
+    if(v==='BS'){el.value=el.value.slice(0,-1);fire();el.focus();return}
+    if(v==='CLR'){el.value='';fire();el.focus();return}
+    const d=v.replace(/[₀-₉]/g,c=>SUBS.indexOf(c));
+    if(!/^\d$/.test(d))return;
+    const sel=el.selectionStart!==el.selectionEnd;
+    el.value=sel?d:(el.value+d).slice(-2);fire();el.focus();
+    try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}
+    return;
+  }
+  const a=el.selectionStart??el.value.length,b=el.selectionEnd??a;
+  if(v==='<'||v==='>'){const p=Math.max(0,Math.min(el.value.length,a+(v==='>'?1:-1)));el.focus();el.setSelectionRange(p,p);return}
+  if(v==='BS'){
+    if(a!==b){el.value=el.value.slice(0,a)+el.value.slice(b);el.focus();el.setSelectionRange(a,a)}
+    else if(a>0){const cut=el.value.slice(a-3,a)===' + '||el.value.slice(a-3,a)===' = '?3:1;el.value=el.value.slice(0,a-cut)+el.value.slice(a);el.focus();el.setSelectionRange(a-cut,a-cut)}
+    fire();return;
+  }
+  if(v==='CLR'){el.value='';fire();el.focus();return}
+  el.value=el.value.slice(0,a)+v+el.value.slice(b);
+  el.focus();el.setSelectionRange(a+v.length,a+v.length);
+  fire();
+}
+
+document.addEventListener('pointerdown',e=>{if(e.target.closest('.ky'))e.preventDefault()});
+document.addEventListener('click',e=>{
+  const k=e.target.closest('.ky');
+  if(k){press(k.closest('.kb'),k.dataset.k);return}
+  const tb=e.target.closest('[data-tab]');
+  if(tb){S.kt=+tb.dataset.tab;drawKbs();return}
+  if(e.target.closest('[data-kbon]')){st.kb=true;save();drawKbs();return}
+  const tab=e.target.closest('#tabs button');
+  if(tab){view(tab.dataset.v);return}
+  const md=e.target.closest('#modes button');
+  if(md){S.m=md.dataset.m;S.k=[];S.txt='';S.h=0;S.rev=false;S.done=false;S.given=[];drawTrain();return}
+  const ty=e.target.closest('[data-ty]');
+  if(ty){S.ty=ty.dataset.ty;cur()?drawTrain():next();return}
+  const lv=e.target.closest('[data-lv]');
+  if(lv){S.lv=lv.dataset.lv;cur()?drawTrain():next();return}
+  const go=e.target.closest('[data-go]');
+  if(go){S.ty='my';S.lv='all';S.id=go.dataset.go;S.k=[];S.txt='';S.h=0;S.rev=false;S.done=false;S.given=[];view('train');drawTrain();scrollTo({top:0});return}
+  const del=e.target.closest('[data-del]');
+  if(del){
+    const i=st.my.findIndex(m=>m.id===del.dataset.del);
+    if(i>=0){lastDel={m:st.my[i],i};st.my.splice(i,1);save();rebuild();drawMine();say('aMsg','info','Реакция удалена. <button type="button" id="undo">Вернуть</button>')}
+    return;
+  }
+  if(e.target.id==='undo'&&lastDel){st.my.splice(lastDel.i,0,lastDel.m);lastDel=null;save();rebuild();drawMine();say('aMsg','ok','Вернул.');return}
+});
+$('bCheck').onclick=check;
+$('bHint').onclick=hint;
+$('bAns').onclick=answer;
+$('bNext').onclick=next;
+$('live').onchange=e=>{st.live=e.target.checked;save();if(st.live)liveBal();else $('bal').innerHTML=''};
+$('fChk').onclick=fCheck;
+$('fSolve').onclick=fSolve;
+$('fAdd').onclick=()=>{const [ok,m]=addMine($('fIn').value,'другое','');say('fMsg',ok?'ok':'bad',m+(ok?' Найти её можно на вкладке «Мои реакции».':''))};
+$('aAdd').onclick=()=>{
+  const [ok,m]=addMine($('aEq').value,$('aT').value,$('aN').value);
+  say('aMsg',ok?'ok':'bad',m);
+  if(ok){$('aEq').value=S.add='';$('aN').value=S.an='';$('aPv').innerHTML=''}
+};
+$('aTrain').onclick=()=>{S.ty='my';S.lv='all';view('train');next()};
+$('aCopy').onclick=()=>{
+  const my=TASKS.filter(t=>t.my);
+  if(!my.length)return say('aMsg','info','Список пока пуст.');
+  const txt=my.map(t=>t.e+(t.n?` (${t.n})`:'')).join('\n');
+  try{navigator.clipboard.writeText(txt).then(()=>say('aMsg','ok','Список скопирован.'),()=>say('aMsg','bad','Браузер не дал скопировать.'))}catch(e){say('aMsg','bad','Браузер не дал скопировать.')}
+};
+$('aT').onchange=e=>{S.at=e.target.value};
+
+document.addEventListener('focusin',e=>{
+  const el=e.target;
+  if(!(el instanceof HTMLInputElement))return;
+  const sec=el.closest('section');if(!sec)return;
+  if(el.classList.contains('kx')||['side','fIn','aEq'].includes(el.id)){
+    TGT[sec.id==='v-free'?'free':sec.id==='v-mine'?'mine':'train']=el;
+    if(el.classList.contains('kx'))setTimeout(()=>{try{el.select()}catch(x){}},0);
+  }
+});
+document.addEventListener('input',e=>{
+  const el=e.target;
+  if(el.classList.contains('kx')){
+    const v=el.value.replace(/[₀-₉]/g,c=>SUBS.indexOf(c)).replace(/\D/g,'').slice(0,2);
+    if(v!==el.value)el.value=v;
+    const i=+el.id.slice(1);S.k[i]=v;
+    S.given=S.given.filter(x=>x!==i);el.classList.remove('gv');
+    if(st.live)liveBal();
+    return;
+  }
+  if(['side','fIn','aEq'].includes(el.id)){
+    const p=el.selectionStart,v=el.value.replace(/\*/g,'·'),nv=toSub(v);
+    if(nv!==el.value){el.value=nv;try{el.setSelectionRange(p,p)}catch(x){}}
+  }
+  if(el.id==='side'){S.txt=el.value;preview('pv',el.value,'side');if(st.live)liveBal()}
+  if(el.id==='fIn'){S.free=el.value;preview('fPv',el.value,'eq')}
+  if(el.id==='aEq'){S.add=el.value;preview('aPv',el.value,'eq')}
+  if(el.id==='aN')S.an=el.value;
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;
+  const el=e.target;
+  if(el.classList&&el.classList.contains('kx')||el.id==='side'){e.preventDefault();check()}
+  else if(el.id==='fIn'){e.preventDefault();fCheck()}
+  else if(el.id==='aEq'||el.id==='aN'){e.preventDefault();$('aAdd').click()}
+});
+
+function start(d){
+  if(d&&d.S)Object.assign(S,d.S);
+  rebuild();drawStats();
+  $('fIn').value=toSub(S.free);preview('fPv',$('fIn').value,'eq');
+  $('aEq').value=S.add;preview('aPv',S.add,'eq');
+  $('aN').value=S.an;$('aT').value=S.at;
+  drawMine();view(S.v);
+  if(cur())drawTrain();else next();
+  drawKbs();
+}
+window.claude?.hot?.snapshot?.(()=>({S}));
+if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data??{});
+}
+</script>
+<script>
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{})})}
+</script>
+</body>
+</html>
